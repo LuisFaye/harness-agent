@@ -159,7 +159,19 @@ class AskService:
             _emit_trace(trace_callback, event)
             _emit_stream(stream_callback, "status_updated", {"state": state_snapshot})
 
-        extracted = self._safe_extract_memories(query, user_id)
+        extracted = self._safe_extract_memories(query, user_id, session_id=session_id)
+        turn_overrides = tuple(
+            (item.key, item.value)
+            for item in extracted
+            if getattr(item, "scope", "user") == "turn" and item.key and item.value
+        )
+        if turn_overrides:
+            turn_note = "本轮临时偏好（仅本轮生效，不影响后续会话）：" + "；".join(
+                f"{k}={v}" for k, v in turn_overrides
+            )
+            effective_extra_context = "\n\n".join(
+                part for part in (effective_extra_context, turn_note) if part
+            )
         # 前端回显的最近消息要在历史读出来之后才能去重；这次读取与下面的 prompt
         # 快照共用同一个 preparation 缓存，不会多读一次数据库。
         client_context = self._safe_client_context(
@@ -182,6 +194,7 @@ class AskService:
             extra_context_instructions=effective_extra_context,
             enable_tools=not fast_mode,
             fast_mode=fast_mode,
+            turn_overrides=turn_overrides,
         )
         prompt_event = _build_prompt_trace_event(prompt_snapshot)
         emit_tracked_trace(prompt_event)
@@ -617,9 +630,12 @@ class AskService:
         )
         trace = _build_skill_trace(match=match, plan=plan, execution=execution, extracted_memories=extracted_memories)
         return plan, execution, trace
-    def _safe_extract_memories(self, text: str, user_id: str) -> list[ExtractedMemory]:
+    def _safe_extract_memories(self, text: str, user_id: str, *, session_id: str | None = None) -> list[ExtractedMemory]:
         try:
-            return self.memory_extractor(text, user_id)
+            try:
+                return self.memory_extractor(text, user_id, session_id=session_id)
+            except TypeError:
+                return self.memory_extractor(text, user_id)
         except DailyAgentError:
             return []
 
@@ -915,6 +931,7 @@ def _safe_build_prompt_snapshot(
     extra_context_instructions: str | None = None,
     enable_tools: bool = True,
     fast_mode: bool = False,
+    turn_overrides: tuple[tuple[str, str], ...] = (),
 ) -> dict[str, Any]:
     # 本地可回答的输入不应为诊断快照枚举 MCP、扫描技能和读取完整上下文。
     # 实际 Runner 仍优先检查待确认任务，问候不能绕过原有续接与确认流程。
@@ -935,6 +952,7 @@ def _safe_build_prompt_snapshot(
             extra_context_instructions=extra_context_instructions,
             enable_tools=enable_tools,
             fast_mode=fast_mode,
+            turn_overrides=turn_overrides,
         ).to_metadata()
     except Exception as exc:
         return {

@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import hashlib
 from zoneinfo import ZoneInfo
@@ -119,6 +119,7 @@ class PromptSnapshot:
     summarized_message_count: int
     user_input: str
     notes: list[str]
+    adopted_memories: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def prompt_text(self) -> str:
@@ -167,6 +168,7 @@ class PromptSnapshot:
             "user_input": self.user_input,
             "prompt_text": self.prompt_text,
             "notes": list(self.notes),
+            "adopted_memories": list(self.adopted_memories),
         }
 
 
@@ -180,6 +182,7 @@ def build_prompt_snapshot(
     enable_tools: bool = True,
     fast_mode: bool = False,
     extra_context_instructions: str | None = None,
+    turn_overrides: tuple[tuple[str, str], ...] = (),
 ) -> PromptSnapshot:
     settings = load_settings()
     enabled_skills = list_enabled_skill_records() if enable_tools else []
@@ -197,6 +200,8 @@ def build_prompt_snapshot(
             token_budget=settings.context_token_budget,
             current_run_id=run_id,
             fast_mode=fast_mode,
+            query=query,
+            turn_overrides=turn_overrides,
         )
     except Exception:
         message_context = PromptMessageContext(
@@ -246,6 +251,7 @@ def build_prompt_snapshot(
             "轻量快答使用原生 role 的短历史。" if fast_mode
             else "会话历史使用原生 role，并在冻结摘要更新时切换 cache epoch；Agno SDK 仍可能追加运行模板。"
         ],
+        adopted_memories=list(getattr(message_context, "adopted_memories", []) or []),
     )
 
 
