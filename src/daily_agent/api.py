@@ -41,6 +41,8 @@ from daily_agent.logging_setup import bind_log_context, clear_log_context, log_l
 from daily_agent.memory import DEFAULT_SESSION_ID, DEFAULT_USER_ID
 from daily_agent.memory_routes import register_memory_routes
 from daily_agent.services.memory_management_service import MemoryManagementService
+from daily_agent.automation_routes import register_automation_routes
+from daily_agent.automation_store import AutomationStore
 from daily_agent.task_routes import register_task_routes
 from daily_agent.task_store import TaskStore
 from daily_agent.run_activity import register_run_activity_route
@@ -314,6 +316,8 @@ def create_app(
     )
     register_memory_routes(app, memory_management_service=memory_management_service)
     register_task_routes(app, task_store=task_store)
+    automation_store = AutomationStore()
+    register_automation_routes(app, automation_store_factory=lambda: automation_store)
     @app.exception_handler(DailyAgentMemoryError)
     async def handle_daily_agent_memory_error(request, exc: DailyAgentMemoryError):
         logger.error("DailyAgentMemoryError: %s %s - %s", request.method, request.url.path, exc, exc_info=True)
