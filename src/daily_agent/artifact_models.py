@@ -8,7 +8,7 @@ API、Tool 输出与日志都不会泄露 storage_path 或 Artifact 根目录。
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -62,6 +62,10 @@ class ArtifactPublic(BaseModel):
             "可直接使用的相对下载地址，例如 /artifacts/{artifact_id}/download?user_id=...；"
             "user_id 已做 URL 编码，非 default 用户也可直接访问"
         )
+    )
+    validation: dict[str, Any] | None = Field(
+        default=None,
+        description="产物三态校验结果（openable / content_check / layout_check / diagnostics）",
     )
 
 

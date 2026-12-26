@@ -41,10 +41,11 @@ class ArtifactRecord:
     retained: bool
     expires_at: str | None
     storage_path: str
+    validation: dict[str, Any] | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
         """转换为公开记录：剥离 storage_path，只保留契约字段。"""
-        return {
+        payload = {
             "artifact_id": self.artifact_id,
             "user_id": self.user_id,
             "session_id": self.session_id,
@@ -66,7 +67,9 @@ class ArtifactRecord:
                 f"/artifacts/{self.artifact_id}/download"
                 f"?user_id={quote(self.user_id, safe='')}"
             ),
+            "validation": dict(self.validation) if isinstance(self.validation, dict) else None,
         }
+        return payload
 
     def to_record_dict(self) -> dict[str, Any]:
         """序列化为磁盘私有元数据（包含 storage_path，仅存本地，不对外）。

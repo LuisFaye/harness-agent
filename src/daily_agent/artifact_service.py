@@ -180,6 +180,9 @@ class ArtifactService:
         else:
             raise ArtifactValidationError("content 必须是字符串或字节。")
         _validate_text_bytes(data, suffix=suffix, filename=safe_name, max_bytes=MAX_CREATE_BYTES)
+        validation_report = _validate_artifact_bytes(
+            data, suffix=suffix, filename=safe_name, max_bytes=MAX_CREATE_BYTES
+        )
         clean_summary = _clean_summary(summary)
         artifact_id = uuid.uuid4().hex
         storage_path = self._storage_path(user_id, session_id, run_id, artifact_id, suffix)
@@ -208,6 +211,7 @@ class ArtifactService:
                 retained=bool(retained),
                 expires_at=None if retained else _expires_at_iso(),
                 storage_path=str(storage_path),
+                validation=validation_report.to_dict(),
             )
             try:
                 self._write_record(record)
@@ -232,6 +236,7 @@ class ArtifactService:
         user_id: str,
         session_id: str,
         run_id: str,
+        requirements: dict[str, Any] | None = None,
     ) -> ArtifactRecord:
         """把安全工作区文件复制为不可变快照并登记。
 
@@ -309,8 +314,14 @@ class ArtifactService:
             data = b"".join(chunks)
         finally:
             os.close(fd)
-        # 文本走解码/JSON 校验；办公文档与图片只核魔数，避免把 docx 当文本拒绝。
-        _validate_artifact_bytes(data, suffix=suffix, filename=safe_name, max_bytes=MAX_REGISTER_BYTES)
+        # 文本走解码/JSON 校验；办公文档/PDF/图片执行真实重开与业务结构校验，拒绝损坏文件。
+        validation_report = _validate_artifact_bytes(
+            data,
+            suffix=suffix,
+            filename=safe_name,
+            max_bytes=MAX_REGISTER_BYTES,
+            requirements=requirements,
+        )
         clean_summary = _clean_summary(summary)
         artifact_id = uuid.uuid4().hex
         storage_path = self._storage_path(user_id, session_id, run_id, artifact_id, suffix)
@@ -339,6 +350,7 @@ class ArtifactService:
                 retained=bool(retained),
                 expires_at=None if retained else _expires_at_iso(),
                 storage_path=str(storage_path),
+                validation=validation_report.to_dict(),
             )
             try:
                 self._write_record(record)
@@ -816,6 +828,8 @@ class ArtifactService:
             raise ValueError("storage_path does not match deterministic path")
         if not _is_within(self.files_dir, resolved_path):
             raise ValueError("storage_path outside files dir")
+        raw_validation = payload.get("validation")
+        validation = dict(raw_validation) if isinstance(raw_validation, dict) else None
         return ArtifactRecord(
             artifact_id=artifact_id,
             user_id=user_id,
@@ -833,6 +847,7 @@ class ArtifactService:
             retained=retained,
             expires_at=expires_at,
             storage_path=str(expected),
+            validation=validation,
         )
 
     def _lazy_cleanup(self) -> None:
