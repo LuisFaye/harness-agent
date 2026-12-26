@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { GovernanceDashboardPanel } from "./governance-dashboard-panel";
 import { RunDetailPanel } from "./run-detail-panel";
 import { RunListPanel } from "./run-list-panel";
 import { type RunFilters, useRunsWorkspace } from "./use-runs-workspace";
@@ -63,11 +64,12 @@ export function RunsPage() {
     navigate({ pathname: "/runs", search: searchParams.toString() });
   }
 
-  function applyFilters() {
+  function applyFilters(override?: Partial<RunFilters>) {
+    const merged = { ...draftFilters, ...override };
     const next = {
-      keyword: draftFilters.keyword.trim(),
-      status: draftFilters.status.trim(),
-      sessionId: draftFilters.sessionId.trim(),
+      keyword: merged.keyword.trim(),
+      status: merged.status.trim(),
+      sessionId: merged.sessionId.trim(),
       offset: 0,
     };
     setDraftFilters(next);
@@ -93,14 +95,10 @@ export function RunsPage() {
             刷新
           </Button>
           </PageHeader>
+          <GovernanceDashboardPanel />
         </div>
 
-        <div
-          className={cn(
-            "grid min-h-0 flex-1 overflow-hidden",
-            runId && "lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]",
-          )}
-        >
+        <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
           <div className={cn("min-h-0", runId && "hidden lg:block")}>
             <RunListPanel
               error={workspace.listError}
@@ -128,22 +126,20 @@ export function RunsPage() {
               total={workspace.total}
             />
           </div>
-          {runId ? (
-            <div className="min-h-0 border-t lg:border-t-0 lg:border-l">
-              <RunDetailPanel
-                cancelError={workspace.cancelError}
-                cancelPending={workspace.cancelPending}
-                detail={workspace.detail}
-                error={workspace.detailError}
-                fetching={workspace.detailFetching}
-                loading={workspace.detailLoading}
-                onBack={showList}
-                onCancel={() => void workspace.cancelRun()}
-                onRefresh={() => void workspace.refresh()}
-                runId={runId}
-              />
-            </div>
-          ) : null}
+          <div className={cn("min-h-0 border-t lg:border-t-0 lg:border-l", !runId && "hidden lg:block")}>
+            <RunDetailPanel
+              cancelError={workspace.cancelError}
+              cancelPending={workspace.cancelPending}
+              detail={workspace.detail}
+              error={workspace.detailError}
+              fetching={workspace.detailFetching}
+              loading={workspace.detailLoading}
+              onBack={showList}
+              onCancel={() => void workspace.cancelRun()}
+              onRefresh={() => void workspace.refresh()}
+              runId={runId}
+            />
+          </div>
         </div>
       </div>
     </section>
