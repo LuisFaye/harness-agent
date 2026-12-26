@@ -43,6 +43,7 @@ from daily_agent.memory_routes import register_memory_routes
 from daily_agent.services.memory_management_service import MemoryManagementService
 from daily_agent.automation_routes import register_automation_routes
 from daily_agent.automation_store import AutomationStore
+from daily_agent.governance_routes import register_governance_routes
 from daily_agent.project_routes import register_project_routes
 from daily_agent.project_space import ProjectSpaceStore
 from daily_agent.task_routes import register_task_routes
@@ -322,6 +323,7 @@ def create_app(
     register_automation_routes(app, automation_store_factory=lambda: automation_store)
     project_store = ProjectSpaceStore()
     register_project_routes(app, project_store_factory=lambda: project_store)
+    register_governance_routes(app, task_store_factory=lambda: task_store)
     @app.exception_handler(DailyAgentMemoryError)
     async def handle_daily_agent_memory_error(request, exc: DailyAgentMemoryError):
         logger.error("DailyAgentMemoryError: %s %s - %s", request.method, request.url.path, exc, exc_info=True)

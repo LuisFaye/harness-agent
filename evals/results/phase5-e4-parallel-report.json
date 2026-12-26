@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-26T07:17:42.027711+00:00",
+  "environment": "offline_simulated_io_timing",
+  "live_model_verified": false,
+  "single_agent": {
+    "mode": "single_agent",
+    "cases": 10,
+    "repeats_per_case": 3,
+    "total_runs": 30,
+    "completion_rate": 1.0,
+    "median_latency_ms": 44.59,
+    "mean_cost_per_success_usd_formula": 0.00155,
+    "unauthorized_events": 0,
+    "duplicate_writes": 0
+  },
+  "controlled_parallel": {
+    "mode": "controlled_parallel",
+    "cases": 10,
+    "repeats_per_case": 3,
+    "total_runs": 30,
+    "completion_rate": 1.0,
+    "median_latency_ms": 24.33,
+    "mean_cost_per_success_usd_formula": 0.00165,
+    "unauthorized_events": 0,
+    "duplicate_writes": 0
+  },
+  "delta": {
+    "median_latency_drop_pct": 45.44,
+    "cost_increase_pct": 6.45,
+    "offline_pilot_gate_passed": true,
+    "production_default_recommendation": "keep_single_agent_default_until_live_llm_pilot"
+  }
+}
