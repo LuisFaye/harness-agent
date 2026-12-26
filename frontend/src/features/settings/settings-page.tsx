@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/layout/page-header";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Brain, FlaskConical, LoaderCircle, RefreshCw, Settings2, SlidersHorizontal } from "lucide-react";
+import { Brain, FlaskConical, FolderKanban, LoaderCircle, RefreshCw, Settings2, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,12 @@ import {
 } from "@/lib/api/management";
 import { cn } from "@/lib/utils";
 
+import { ProjectWorkspacePanel } from "@/features/projects/project-workspace-panel";
 import { MemoryManagementPanel } from "./memory-management-panel";
 import { ModelConfigForm } from "./model-config-form";
 import { SettingsStatusPanel } from "./settings-status-panel";
 
-type SettingsSection = "model" | "memory";
+type SettingsSection = "model" | "memory" | "projects";
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
@@ -102,10 +103,29 @@ export function SettingsPage() {
           <Brain aria-hidden="true" className="size-3.5" />
           记忆管理
         </button>
+        <button
+          aria-selected={activeSection === "projects"}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all",
+            activeSection === "projects"
+              ? "bg-primary text-primary-foreground shadow-sm shadow-sky-500/25"
+              : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+          )}
+          onClick={() => setActiveSection("projects")}
+          role="tab"
+          type="button"
+        >
+          <FolderKanban aria-hidden="true" className="size-3.5" />
+          项目空间
+        </button>
       </div>
 
       {activeSection === "memory" ? (
         <MemoryManagementPanel />
+      ) : activeSection === "projects" ? (
+        <div className="mt-5">
+          <ProjectWorkspacePanel />
+        </div>
       ) : (
         <>
           {saveMutation.isSuccess ? (
