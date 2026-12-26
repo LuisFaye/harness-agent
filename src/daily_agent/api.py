@@ -1165,3 +1165,7 @@ def run() -> None:
     # 在 API 对外监听的同时后台加载模型运行时，避免第一条普通消息承担冷启动等待。
     threading.Thread(target=prewarm_agent_runtime, name="agent-runtime-warmup", daemon=True).start()
     uvicorn.run("daily_agent.api:app", host="127.0.0.1", port=api_port(), reload=False)
+
+
+if __name__ == "__main__":
+    run()
