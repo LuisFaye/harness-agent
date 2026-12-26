@@ -41,6 +41,8 @@ from daily_agent.logging_setup import bind_log_context, clear_log_context, log_l
 from daily_agent.memory import DEFAULT_SESSION_ID, DEFAULT_USER_ID
 from daily_agent.memory_routes import register_memory_routes
 from daily_agent.services.memory_management_service import MemoryManagementService
+from daily_agent.task_routes import register_task_routes
+from daily_agent.task_store import TaskStore
 from daily_agent.run_activity import register_run_activity_route
 from daily_agent.run_models import (
     RunCancelRequest,
@@ -228,6 +230,7 @@ def create_app(
         artifact_service: ArtifactService | None = None,
         auth_service: AuthService | None = None,
         memory_management_service: MemoryManagementService | None = None,
+        task_store: TaskStore | None = None,
         app_context: ApplicationContext | None = None,
 ) -> FastAPI:
     """组装 API 应用。
@@ -310,6 +313,7 @@ def create_app(
         legacy_user_claimers=[attachment_service.claim_legacy_user, artifact_service.claim_legacy_user],
     )
     register_memory_routes(app, memory_management_service=memory_management_service)
+    register_task_routes(app, task_store=task_store)
     @app.exception_handler(DailyAgentMemoryError)
     async def handle_daily_agent_memory_error(request, exc: DailyAgentMemoryError):
         logger.error("DailyAgentMemoryError: %s %s - %s", request.method, request.url.path, exc, exc_info=True)
