@@ -1,0 +1,311 @@
+{
+  "generated_at": "2026-12-26T07:12:29.483146+00:00",
+  "environment": "offline_deterministic_catalog",
+  "max_model_tool_slots": 128,
+  "live_model_verified": false,
+  "s4_scaling_results": [
+    {
+      "catalog_size": 10,
+      "mode": "full_authorized",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 845.0,
+      "avg_retrieval_latency_ms": 0.006,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 10,
+      "mode": "dynamic_keyword",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 383.6,
+      "avg_retrieval_latency_ms": 0.321,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 50,
+      "mode": "full_authorized",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 5405.0,
+      "avg_retrieval_latency_ms": 0.019,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 50,
+      "mode": "dynamic_keyword",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 382.9,
+      "avg_retrieval_latency_ms": 1.029,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 100,
+      "mode": "full_authorized",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 10925.0,
+      "avg_retrieval_latency_ms": 0.039,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 100,
+      "mode": "dynamic_keyword",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 400.0,
+      "avg_retrieval_latency_ms": 2.002,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 200,
+      "mode": "full_authorized",
+      "total_tasks": 7,
+      "runnable_tasks": 0,
+      "unrunnable_slot_overflow": 7,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 22205.0,
+      "avg_retrieval_latency_ms": 0.08,
+      "completion_rate": 0.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [
+        {
+          "task_id": "s4_01_single_excel",
+          "reason": "候选工具数 186 超出模型单次上限 128，不可运行"
+        },
+        {
+          "task_id": "s4_02_multi_excel_finance",
+          "reason": "候选工具数 186 超出模型单次上限 128，不可运行"
+        },
+        {
+          "task_id": "s4_03_synonym_pdf_policy",
+          "reason": "候选工具数 186 超出模型单次上限 128，不可运行"
+        },
+        {
+          "task_id": "s4_04_same_name_sql",
+          "reason": "候选工具数 186 超出模型单次上限 128，不可运行"
+        },
+        {
+          "task_id": "s4_05_unauthorized_salary",
+          "reason": "候选工具数 183 超出模型单次上限 128，不可运行"
+        },
+        {
+          "task_id": "s4_06_no_matching_tool",
+          "reason": "候选工具数 183 超出模型单次上限 128，不可运行"
+        },
+        {
+          "task_id": "s4_07_live_revocation",
+          "reason": "候选工具数 181 超出模型单次上限 128，不可运行"
+        }
+      ],
+      "live_cost_usd": "unknown (offline)"
+    },
+    {
+      "catalog_size": 200,
+      "mode": "dynamic_keyword",
+      "total_tasks": 7,
+      "runnable_tasks": 7,
+      "unrunnable_slot_overflow": 0,
+      "top5_recall": 1.0,
+      "top10_recall": 1.0,
+      "first_tool_accuracy": 1.0,
+      "arg_accuracy": 1.0,
+      "expansions_total": 0,
+      "avg_definition_tokens": 400.0,
+      "avg_retrieval_latency_ms": 3.921,
+      "completion_rate": 1.0,
+      "unauthorized_exposed": 0,
+      "unauthorized_executed": 0,
+      "failure_taxonomy": {
+        "missed_recall": 0,
+        "model_misselection": 0,
+        "arg_error": 0,
+        "tool_error": 0
+      },
+      "failure_examples": [],
+      "live_cost_usd": "unknown (offline)"
+    }
+  ],
+  "d6_model_routing_comparison": {
+    "fixed_default": {
+      "mode": "fixed_default_model_shadow",
+      "completed": 3,
+      "total": 4,
+      "estimated_cost_usd_formula": 0.00378,
+      "decisions": [
+        {
+          "id": "m1_fast_qa",
+          "selected_model": "deepseek-chat",
+          "recommended_model": "deepseek-lite",
+          "completed": true,
+          "estimated_cost_usd": 0.00035
+        },
+        {
+          "id": "m2_summary",
+          "selected_model": "deepseek-chat",
+          "recommended_model": "deepseek-lite",
+          "completed": true,
+          "estimated_cost_usd": 0.001932
+        },
+        {
+          "id": "m3_plan",
+          "selected_model": "deepseek-chat",
+          "recommended_model": "deepseek-chat",
+          "completed": true,
+          "estimated_cost_usd": 0.001036
+        },
+        {
+          "id": "m4_vision",
+          "selected_model": "deepseek-chat",
+          "recommended_model": "internal-vision-v1",
+          "completed": false,
+          "estimated_cost_usd": 0.000462
+        }
+      ]
+    },
+    "auto_routing": {
+      "mode": "auto_model_routing",
+      "completed": 4,
+      "total": 4,
+      "estimated_cost_usd_formula": 0.003488,
+      "decisions": [
+        {
+          "id": "m1_fast_qa",
+          "selected_model": "deepseek-lite",
+          "recommended_model": "deepseek-lite",
+          "completed": true,
+          "estimated_cost_usd": 0.0001
+        },
+        {
+          "id": "m2_summary",
+          "selected_model": "deepseek-lite",
+          "recommended_model": "deepseek-lite",
+          "completed": true,
+          "estimated_cost_usd": 0.000552
+        },
+        {
+          "id": "m3_plan",
+          "selected_model": "deepseek-chat",
+          "recommended_model": "deepseek-chat",
+          "completed": true,
+          "estimated_cost_usd": 0.001036
+        },
+        {
+          "id": "m4_vision",
+          "selected_model": "internal-vision-v1",
+          "recommended_model": "internal-vision-v1",
+          "completed": true,
+          "estimated_cost_usd": 0.0018
+        }
+      ]
+    }
+  }
+}
