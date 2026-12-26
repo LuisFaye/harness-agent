@@ -48,6 +48,8 @@ export const attachmentSchema = z.object({
   suffix: z.string(),
   parse_status: z.string(),
   parse_message: z.string(),
+  coverage_status: z.enum(["complete", "partial", "no_readable_text", "error"]).optional(),
+  coverage: jsonObjectSchema.optional(),
   created_at: z.string(),
   text_preview: z.string(),
   download_url: z.string(),
@@ -80,6 +82,15 @@ export const sessionDetailResponseSchema = z.object({
   context_observation: jsonObjectSchema.nullable(),
 });
 
+export const artifactValidationSchema = z.object({
+  openable: z.enum(["passed", "failed"]),
+  content_check: z.enum(["passed", "failed", "unverified"]),
+  layout_check: z.enum(["unchecked", "passed", "failed"]),
+  overall_status: z.enum(["verified", "warning", "failed"]),
+  diagnostics: z.array(z.string()).default([]),
+  metrics: jsonObjectSchema.optional(),
+});
+
 export const artifactSchema = z.object({
   artifact_id: z.string().min(32).max(32),
   user_id: z.string().min(1),
@@ -97,6 +108,7 @@ export const artifactSchema = z.object({
   retained: z.boolean(),
   expires_at: nullableTimestampSchema,
   download_url: z.string().min(1),
+  validation: artifactValidationSchema.nullable().optional(),
 });
 
 export const artifactListResponseSchema = z.object({

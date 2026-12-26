@@ -1,4 +1,4 @@
-import { FileDown, FileText } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, FileDown, FileSpreadsheet, FileText, FileWarning } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -43,25 +43,53 @@ export function MessageUserAttachments({ attachments, className }: MessageUserAt
           const href = apiUrl(attachment.download_url);
           const thumbnailSrc = attachment.preview_url || href;
           const image = isImageAttachment(attachment);
-          const commonClass = "group flex max-w-full items-center gap-2 rounded-xl border border-border/70 bg-background/80 px-2 py-1.5 text-left text-xs transition-colors hover:border-primary/35 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+          const isSheet = [".xlsx", ".xls", ".csv"].includes(attachment.suffix.toLowerCase());
+          const badge = resolveCoverageBadge(attachment);
+          const commonClass =
+            "group flex max-w-full items-center gap-2.5 rounded-2xl border border-white/80 bg-white/80 px-2.5 py-2 text-left text-xs shadow-xs backdrop-blur-md transition-all hover:border-primary/40 hover:bg-white/95 hover:shadow-md hover:shadow-sky-500/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-slate-700/55 dark:bg-slate-900/70 dark:hover:bg-slate-900/90";
           const label = (
             <>
               {image ? (
                 <img
                   alt=""
-                  className="size-14 shrink-0 rounded-lg object-cover"
+                  className="size-13 shrink-0 rounded-xl object-cover shadow-2xs"
                   loading="lazy"
                   src={thumbnailSrc}
                 />
               ) : (
-                <span className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-muted">
-                  <FileText aria-hidden="true" className="size-5 text-muted-foreground" />
+                <span
+                  className={cn(
+                    "flex size-12 shrink-0 items-center justify-center rounded-xl border",
+                    isSheet
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      : "border-primary/20 bg-primary-soft text-primary",
+                  )}
+                >
+                  {isSheet
+                    ? <FileSpreadsheet aria-hidden="true" className="size-5" />
+                    : <FileText aria-hidden="true" className="size-5" />}
                 </span>
               )}
-              <span className="min-w-0">
-                <strong className="block max-w-40 truncate font-medium">{attachment.filename}</strong>
-                <span className="block text-muted-foreground">
-                  {image ? "点击预览" : "点击下载"}
+              <span className="min-w-0 space-y-0.5">
+                <span className="flex items-center gap-1.5">
+                  <strong className="block max-w-44 truncate font-medium text-foreground">
+                    {attachment.filename}
+                  </strong>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none",
+                      badge.className,
+                    )}
+                  >
+                    <badge.Icon aria-hidden="true" className="size-2.5" />
+                    {badge.label}
+                  </span>
+                </span>
+                <span
+                  className="block max-w-60 truncate text-[11px] text-muted-foreground"
+                  title={attachment.parse_message || undefined}
+                >
+                  {attachment.parse_message || (image ? "点击预览" : "点击下载")}
                 </span>
               </span>
             </>
@@ -73,7 +101,7 @@ export function MessageUserAttachments({ attachments, className }: MessageUserAt
                 className={commonClass}
                 key={attachment.id}
                 onClick={() => setPreviewAttachment(attachment)}
-                title={attachment.filename}
+                title={attachment.parse_message || attachment.filename}
                 type="button"
               >
                 {label}
@@ -88,7 +116,7 @@ export function MessageUserAttachments({ attachments, className }: MessageUserAt
               key={attachment.id}
               rel="noreferrer"
               target="_blank"
-              title={attachment.filename}
+              title={attachment.parse_message || attachment.filename}
             >
               {label}
             </a>
@@ -114,14 +142,14 @@ export function MessageUserAttachments({ attachments, className }: MessageUserAt
             {previewAttachment ? (
               <img
                 alt={previewAttachment.filename}
-                className="mx-auto max-h-[min(70vh,720px)] max-w-full rounded-lg object-contain"
+                className="mx-auto max-h-[min(70vh,720px)] max-w-full rounded-xl object-contain"
                 src={previewSrc}
               />
             ) : null}
           </div>
           <DialogFooter>
             <a
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
               href={previewHref}
               rel="noopener noreferrer"
               target="_blank"
@@ -134,6 +162,44 @@ export function MessageUserAttachments({ attachments, className }: MessageUserAt
       </Dialog>
     </>
   );
+}
+
+function resolveCoverageBadge(attachment: Attachment) {
+  const status = attachment.coverage_status || (
+    attachment.parse_status === "error"
+      ? "error"
+      : attachment.parse_status === "no_readable_text"
+        ? "no_readable_text"
+        : attachment.parse_status === "partial"
+          ? "partial"
+          : "complete"
+  );
+  if (status === "partial") {
+    return {
+      label: "部分读取",
+      Icon: AlertTriangle,
+      className: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+    };
+  }
+  if (status === "no_readable_text") {
+    return {
+      label: "无可读正文",
+      Icon: FileWarning,
+      className: "border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-300",
+    };
+  }
+  if (status === "error") {
+    return {
+      label: "解析失败",
+      Icon: AlertCircle,
+      className: "border-destructive/30 bg-destructive/12 text-destructive",
+    };
+  }
+  return {
+    label: "完整",
+    Icon: CheckCircle2,
+    className: "border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  };
 }
 
 export function resolveMessageAttachments(

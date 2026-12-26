@@ -5,6 +5,8 @@ import {
   databaseConnectionSchema,
   mcpServerListSchema,
   mcpServerSchema,
+  memoryListResponseSchema,
+  memorySingleResponseSchema,
   modelConfigResponseSchema,
   modelConnectionResponseSchema,
   modelListResponseSchema,
@@ -158,6 +160,69 @@ export interface DatabaseConnectionWritePayload {
 
 export function listDatabaseConnections() {
   return requestJson("/database/connections", databaseConnectionListSchema);
+}
+
+export interface MemoryWritePayload {
+  kind: "preference" | "fact" | "constraint";
+  scope: "user" | "timed" | "session" | "task";
+  key?: string | null;
+  value?: string;
+  memory_text?: string;
+  expires_in_days?: number | null;
+  source_message?: string;
+}
+
+export function listMemories(params?: {
+  scope?: string | undefined;
+  q?: string | undefined;
+  include_paused?: boolean | undefined;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.scope) qs.set("scope", params.scope);
+  if (params?.q) qs.set("q", params.q);
+  if (params?.include_paused !== undefined) qs.set("include_paused", String(params.include_paused));
+  const query = qs.toString();
+  return requestJson(`/memories${query ? `?${query}` : ""}`, memoryListResponseSchema);
+}
+
+export function createMemory(payload: MemoryWritePayload) {
+  return requestJson("/memories", memorySingleResponseSchema, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateMemory(
+  memoryId: string,
+  payload: {
+    value?: string | undefined;
+    memory_text?: string | undefined;
+    scope?: "user" | "timed" | "session" | "task" | undefined;
+    expires_in_days?: number | null | undefined;
+  },
+) {
+  return requestJson(`/memories/${encodeURIComponent(memoryId)}`, memorySingleResponseSchema, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function pauseMemory(memoryId: string) {
+  return requestJson(`/memories/${encodeURIComponent(memoryId)}/pause`, memorySingleResponseSchema, {
+    method: "POST",
+  });
+}
+
+export function resumeMemory(memoryId: string) {
+  return requestJson(`/memories/${encodeURIComponent(memoryId)}/resume`, memorySingleResponseSchema, {
+    method: "POST",
+  });
+}
+
+export function deleteMemory(memoryId: string) {
+  return requestJson(`/memories/${encodeURIComponent(memoryId)}`, deleteResponseSchema, {
+    method: "DELETE",
+  });
 }
 
 export function saveDatabaseConnection(

@@ -243,6 +243,39 @@ export const modelListResponseSchema = z.object({
   duration_ms: z.number().nonnegative().optional(),
 });
 
+export const memoryItemSchema = z.object({
+  id: z.string().min(1),
+  scope: z.enum(["user", "timed", "session", "task"]),
+  kind: z.enum(["preference", "fact", "constraint"]),
+  key: z.string().nullable(),
+  value: z.string(),
+  memory_text: z.string(),
+  session_id: z.string().nullable().optional(),
+  source: z.string(),
+  source_message: z.string().default(""),
+  paused: z.boolean(),
+  expired: z.boolean().default(false),
+  status: z.enum(["active", "paused", "expired"]),
+  expires_at: nullableTimestampSchema,
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+});
+
+export const memoryListResponseSchema = z.object({
+  items: z.array(memoryItemSchema),
+  summary: z.object({
+    total: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+    paused: z.number().int().nonnegative(),
+    timed: z.number().int().nonnegative(),
+  }),
+  notice: z.string().optional(),
+});
+
+export const memorySingleResponseSchema = z.object({
+  item: memoryItemSchema,
+});
+
 export type ScheduledJob = z.infer<typeof scheduledJobSchema>;
 export type ScheduledJobRun = z.infer<typeof scheduledJobRunSchema>;
 export type ToolDefinition = z.infer<typeof toolDefinitionSchema>;
@@ -251,3 +284,5 @@ export type SkillDetailResponse = z.infer<typeof skillDetailResponseSchema>;
 export type McpServer = z.infer<typeof mcpServerSchema>;
 export type DatabaseConnection = z.infer<typeof databaseConnectionSchema>;
 export type ModelConfigResponse = z.infer<typeof modelConfigResponseSchema>;
+export type MemoryItem = z.infer<typeof memoryItemSchema>;
+export type MemoryListResponse = z.infer<typeof memoryListResponseSchema>;
