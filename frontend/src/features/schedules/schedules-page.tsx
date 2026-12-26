@@ -1,7 +1,8 @@
 import { PageHeader } from "@/components/layout/page-header";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CalendarCheck, CirclePause, RefreshCw, Timer } from "lucide-react";
-import { useState } from "react";
+import { AlertCircle, CalendarCheck, CirclePause, MessageSquarePlus, RefreshCw, Timer } from "lucide-react";
+import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -13,15 +14,18 @@ import {
 } from "@/lib/api/management";
 import type { ScheduledJob } from "@/lib/api/management-schemas";
 
+import { AutomationHubPanel } from "./automation-hub-panel";
 import { ScheduleCard } from "./schedule-card";
 import { ScheduleRunsPanel } from "./schedule-runs-panel";
 
 export function SchedulesPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const userId = user!.id;
   const [selectedJob, setSelectedJob] = useState<ScheduledJob | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "success" | "danger" } | null>(null);
+  const runsPanelRef = useRef<HTMLDivElement>(null);
   const schedulesQuery = useQuery({
     queryKey: ["schedules", userId],
     queryFn: () => listSchedules(userId),
@@ -65,7 +69,15 @@ export function SchedulesPage() {
   ) {
     setNotice(null);
     if (action === "history") {
-      setSelectedJob((current) => current?.id === job.id ? null : job);
+      setSelectedJob((current) => {
+        const next = current?.id === job.id ? null : job;
+        if (next) {
+          window.requestAnimationFrame(() => {
+            runsPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+          });
+        }
+        return next;
+      });
       return;
     }
     actionMutation.mutate({ action, job });
@@ -74,6 +86,10 @@ export function SchedulesPage() {
   return (
     <section aria-labelledby="schedules-title" className="mx-auto w-full max-w-6xl">
       <PageHeader title="自动任务" description="让重复工作按时完成，随时查看任务状态和执行记录。" icon={CalendarCheck} id="schedules-title">
+        <Button onClick={() => navigate("/agent")} size="sm" variant="default">
+          <MessageSquarePlus aria-hidden="true" />
+          去对话创建任务
+        </Button>
         <Button
           disabled={schedulesQuery.isFetching}
           onClick={() => schedulesQuery.refetch()}
@@ -104,58 +120,51 @@ export function SchedulesPage() {
         </div>
       ) : null}
 
-      <div className="mt-6 flex items-end justify-between gap-4">
-        <div>
-          <h2 className="font-semibold tracking-tight">已创建任务</h2>
-          <p className="mt-1 text-sm text-muted-foreground">任务按后端返回顺序展示。</p>
-        </div>
-        <span className="rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">{jobs.length} 个任务</span>
+      <div className="mt-6">
+        <AutomationHubPanel />
       </div>
 
-      {schedulesQuery.isLoading ? (
-        <div className="mt-4 grid min-h-48 place-items-center rounded-2xl border border-border/85 bg-card text-sm text-muted-foreground shadow-2xs" role="status">
-          正在读取自动任务
-        </div>
+      {jobs.length > 0 ? (
+        <>
+          <div className="mt-8 flex items-end justify-between gap-4">
+            <div>
+              <h2 className="font-semibold tracking-tight">历史调度记录</h2>
+              <p className="mt-1 text-sm text-muted-foreground">保留的既有调度任务仍可在此查看与启停。</p>
+            </div>
+            <span className="rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">{jobs.length} 个任务</span>
+          </div>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            {jobs.map((job) => (
+              <ScheduleCard
+                busyAction={actionMutation.isPending
+                  ? `${actionMutation.variables?.action}:${actionMutation.variables?.job.id}`
+                  : null}
+                job={job}
+                key={job.id}
+                onAction={handleAction}
+                selected={selectedJob?.id === job.id}
+              />
+            ))}
+          </div>
+        </>
       ) : schedulesQuery.error ? (
         <div className="mt-4 rounded-2xl border border-destructive/25 bg-destructive/5 p-5 text-sm text-destructive" role="alert">
-          <div className="flex items-center gap-2 font-semibold"><AlertCircle aria-hidden="true" />任务加载失败</div>
+          <div className="flex items-center gap-2 font-semibold"><AlertCircle aria-hidden="true" />历史调度加载失败</div>
           <p className="mt-2">{schedulesQuery.error.message}</p>
         </div>
-      ) : jobs.length ? (
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          {jobs.map((job) => (
-            <ScheduleCard
-              busyAction={actionMutation.isPending
-                ? `${actionMutation.variables?.action}:${actionMutation.variables?.job.id}`
-                : null}
-              job={job}
-              key={job.id}
-              onAction={handleAction}
-              selected={selectedJob?.id === job.id}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="mt-4 grid min-h-56 place-items-center rounded-2xl border border-dashed border-border/80 bg-card/50 px-6 text-center">
-          <div>
-            <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-muted/60 text-muted-foreground">
-              <CalendarCheck aria-hidden="true" className="size-6" />
-            </span>
-            <h2 className="mt-3 font-semibold tracking-tight">暂无自动任务</h2>
-            <p className="mt-1 text-sm text-muted-foreground">创建后的真实调度任务会在这里统一展示。</p>
-          </div>
-        </div>
-      )}
-
-      {selectedJob ? (
-        <ScheduleRunsPanel
-          error={runsQuery.error?.message ?? null}
-          job={selectedJob}
-          loading={runsQuery.isLoading}
-          onClose={() => setSelectedJob(null)}
-          runs={runsQuery.data?.items ?? []}
-        />
       ) : null}
+
+      <div ref={runsPanelRef}>
+        {selectedJob ? (
+          <ScheduleRunsPanel
+            error={runsQuery.error?.message ?? null}
+            job={selectedJob}
+            loading={runsQuery.isLoading}
+            onClose={() => setSelectedJob(null)}
+            runs={runsQuery.data?.items ?? []}
+          />
+        ) : null}
+      </div>
     </section>
   );
 }
