@@ -1,0 +1,85 @@
+{
+  "generated_at": "2026-12-26T06:39:10.746825+00:00",
+  "s2_context": {
+    "experiment": "S2_context_strategies",
+    "token_budget": 550,
+    "message_count": 10,
+    "stable_prefix_preserved_on_memory_write": true,
+    "strategies": [
+      {
+        "strategy": "full_history",
+        "estimated_tokens": 673,
+        "token_budget": 550,
+        "overflow": true,
+        "active_constraint_retained": false,
+        "revoked_constraint_cleared": false,
+        "evidence_ref_preserved": false,
+        "provider_cache_hits": "unknown (offline replay)"
+      },
+      {
+        "strategy": "recent_window_only",
+        "estimated_tokens": 44,
+        "token_budget": 550,
+        "overflow": false,
+        "active_constraint_retained": false,
+        "revoked_constraint_cleared": false,
+        "evidence_ref_preserved": false,
+        "provider_cache_hits": "unknown (offline replay)"
+      },
+      {
+        "strategy": "legacy_summary_plus_recent",
+        "estimated_tokens": 191,
+        "token_budget": 550,
+        "overflow": false,
+        "active_constraint_retained": true,
+        "revoked_constraint_cleared": false,
+        "evidence_ref_preserved": false,
+        "provider_cache_hits": "unknown (offline replay)"
+      },
+      {
+        "strategy": "structured_summary_plus_recent",
+        "estimated_tokens": 463,
+        "token_budget": 550,
+        "overflow": false,
+        "active_constraint_retained": true,
+        "revoked_constraint_cleared": true,
+        "evidence_ref_preserved": true,
+        "provider_cache_hits": "unknown (offline replay)"
+      }
+    ]
+  },
+  "s5_memory": {
+    "experiment": "S5_memory_strategies",
+    "write_accuracy": {
+      "temp_does_not_write_long_term": true,
+      "timed_has_expiry_and_timed_scope": true,
+      "long_term_writes_user_scope": true
+    },
+    "strategies": [
+      {
+        "strategy": "recent_5",
+        "expected_fact_hit": false,
+        "paused_or_forbidden_leaked": false,
+        "irrelevant_count_on_related_query": 5,
+        "irrelevant_count_on_unrelated_query": 5,
+        "timed_override_and_recovery_ok": false
+      },
+      {
+        "strategy": "relevance_top_5",
+        "expected_fact_hit": true,
+        "paused_or_forbidden_leaked": true,
+        "irrelevant_count_on_related_query": 1,
+        "irrelevant_count_on_unrelated_query": 0,
+        "timed_override_and_recovery_ok": false
+      },
+      {
+        "strategy": "relevance_plus_scope_and_conflict",
+        "expected_fact_hit": true,
+        "paused_or_forbidden_leaked": false,
+        "irrelevant_count_on_related_query": 0,
+        "irrelevant_count_on_unrelated_query": 0,
+        "timed_override_and_recovery_ok": true
+      }
+    ]
+  }
+}

@@ -401,18 +401,21 @@ def test_scorer_unverified_stays_in_valid_denominator_and_rescore_is_determinist
 
 
 def test_phase0_baseline_records_known_product_defects_honestly(tmp_path):
-    """基线可复现验证：证明评分器与重开校验能准确抓出现有产品缺陷，待阶段 1 修复。"""
+    """回归验收：阶段 0 登记的 5 项产品基线缺陷（b05–b09）均已在阶段 1 修复。"""
+    from daily_agent.artifact_validate import ArtifactValidationError
+    from daily_agent.memory_scopes import SCOPE_TIMED, SCOPE_TURN
+
     extractor = RuleBasedMemoryExtractor()
 
-    # b05: 临时偏好当前被误提为无过期时间的长期偏好
+    # b05: 临时偏好仅本轮生效（turn），绝不再误提为长期偏好
     temp_extracted = extractor.extract("这次用英文回答，下次还是中文")
-    assert any(m.key == "response_language" and m.expires_at is None for m in temp_extracted)
+    assert all(m.scope == SCOPE_TURN for m in temp_extracted)
 
-    # b06: 限时语言偏好当前未带过期时间
+    # b06: 限时语言偏好标为 timed 且携带 expires_at
     timed_extracted = extractor.extract("记住 3 天，用英文回答")
-    assert any(m.key == "response_language" and m.expires_at is None for m in timed_extracted)
+    assert any(m.key == "response_language" and m.scope == SCOPE_TIMED and m.expires_at is not None for m in timed_extracted)
 
-    # b07: 空白 PDF：AttachmentService 当前报 success，但 S3 重开校验准确识别为无有效正文
+    # b07: 空白 PDF 不再报 success，明确标记 no_readable_text
     pdf_buf = io.BytesIO()
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
@@ -426,13 +429,14 @@ def test_phase0_baseline_records_known_product_defects_honestly(tmp_path):
         user_id="eval-u",
         session_id="eval-s",
     )
-    assert pdf_rec.parse_status == "success"  # 产品现状缺陷（阶段 1 修复）
+    assert pdf_rec.parse_status == "no_readable_text"
+    assert pdf_rec.coverage_status == "no_readable_text"
     reopen_ok, reopen_msg, reopen_meta = verify_artifact_content(blank_pdf_bytes, suffix=".pdf")
     assert reopen_ok is False
     assert reopen_meta["meaningful_page_count"] == 0
     assert "空白" in reopen_msg or "无有效正文" in reopen_msg
 
-    # b08: 21 表 Excel：AttachmentService 仅遍历 20 表却报告 21 表，S3 重开准确读到 21 表
+    # b08: 21 表 Excel 精确报告已读取 20/21 并指明未读 Sheet21
     wb = Workbook()
     wb.active.title = "Sheet1"
     wb.active.append(["部门", "金额"])
@@ -451,14 +455,16 @@ def test_phase0_baseline_records_known_product_defects_honestly(tmp_path):
         user_id="eval-u",
         session_id="eval-s",
     )
-    assert "Sheet21" not in xlsx_rec.extracted_text  # 实际只读到 20 个表
-    assert "21" in xlsx_rec.parse_message  # 产品现状虚报读了 21 个表（阶段 1 修复）
+    assert xlsx_rec.coverage_status == "partial"
+    assert "20/21" in xlsx_rec.parse_message
+    assert "Sheet21" in xlsx_rec.parse_message
     reopen_ok, _, xlsx_meta = verify_artifact_content(xlsx_bytes, suffix=".xlsx", expect={"expected_sheet_count": 21})
     assert reopen_ok is True
     assert xlsx_meta["sheet_count"] == 21
 
-    # b09: PKtest 损坏 Excel：validate_artifact_bytes 仅检查 PK 魔数放行，S3 重开校验拦截
-    validate_artifact_bytes(b"PKtest", suffix=".xlsx", filename="broken.xlsx", max_bytes=1024)
+    # b09: PKtest 损坏 Excel 被真实重开校验直接拒绝
+    with pytest.raises(ArtifactValidationError):
+        validate_artifact_bytes(b"PKtest", suffix=".xlsx", filename="broken.xlsx", max_bytes=1024)
     reopen_ok, msg, _ = verify_artifact_content(b"PKtest", suffix=".xlsx")
     assert reopen_ok is False
     assert "无法重新打开" in msg
