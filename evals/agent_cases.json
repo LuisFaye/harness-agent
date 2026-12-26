@@ -1,24 +1,28 @@
 [
   {
     "id": "ordinary-question-no-tool",
+    "scope": "legacy_router_compat",
     "type": "route",
     "query": "你好，请简单介绍一下你自己",
     "expected_skill": null
   },
   {
     "id": "daily-report-route",
+    "scope": "legacy_router_compat",
     "type": "route",
     "query": "帮我生成今天的工作日报",
     "expected_skill": "daily-report"
   },
   {
     "id": "project-inspector-route",
+    "scope": "legacy_router_compat",
     "type": "route",
     "query": "检查当前项目结构和主要入口",
     "expected_skill": "project-inspector"
   },
   {
     "id": "daily-report-missing-repository",
+    "scope": "module",
     "type": "missing_fields",
     "query": "帮我生成日报",
     "skill": "daily-report",
@@ -26,24 +30,28 @@
   },
   {
     "id": "missing-model-key",
+    "scope": "module",
     "type": "model_health",
     "api_key": "",
     "expected_status": "error"
   },
   {
     "id": "skill-tool-runtime-failure",
+    "scope": "module",
     "type": "tool_failure",
     "skill": "project-inspector",
     "expected_exception": "RuntimeError"
   },
   {
     "id": "disabled-skill-tool-hidden",
+    "scope": "module",
     "type": "disabled_skill",
     "skill": "project-inspector",
     "expected_tool_count": 0
   },
   {
     "id": "disconnected-mcp-tool-unavailable",
+    "scope": "module",
     "type": "mcp_visibility",
     "connected": false,
     "expected_available": false
