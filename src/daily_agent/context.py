@@ -35,7 +35,13 @@ import re
 from typing import Any
 
 from daily_agent.config import DEFAULT_CONTEXT_TOKEN_BUDGET
-from daily_agent.conversation_summary import compact_text, compress_conversation_history, format_conversation_message
+from daily_agent.conversation_summary import (
+    compact_text,
+    compress_conversation_history,
+    format_conversation_message,
+    parse_structured_summary,
+    visible_summary_lines,
+)
 from daily_agent.memory import (
     DEFAULT_CONVERSATION_TURN_LIMIT,
     DEFAULT_SESSION_ID,
@@ -186,6 +192,8 @@ class PromptMessageContext:
     summarized_message_count: int
     volatile_context: str = ""
     adopted_memories: list[dict[str, Any]] = field(default_factory=list)
+    summary_source_message_ids: tuple[int, ...] = ()
+    queried_history_rows: int = 0
 
 
 class MySQLContextBuilder:
@@ -222,7 +230,7 @@ class MySQLContextBuilder:
         recent_window = max(0, int(conversation_turn_limit)) * 2  # 每轮两条消息
         stored_summary = self.store.get_conversation_summary(user_id=user_id, session_id=session_id)
         if stored_summary and stored_summary.summary_text:
-            conversation_summary = _filter_removed_domain_context(stored_summary.summary_text.splitlines())
+            conversation_summary = _filter_removed_domain_context(visible_summary_lines(stored_summary.summary_text))
             recent_items = list(
                 reversed(
                     self.store.list_conversation_messages(
@@ -237,7 +245,9 @@ class MySQLContextBuilder:
                 reversed(self.store.list_conversation_messages(user_id=user_id, session_id=session_id))
             )
             old_conversation = all_conversation[:-recent_window] if recent_window else all_conversation
-            conversation_summary = _filter_removed_domain_context(compress_conversation_history(old_conversation))
+            conversation_summary = _filter_removed_domain_context(
+                compress_conversation_history(old_conversation, include_meta=False)
+            )
             recent_items = all_conversation[-recent_window:] if recent_window else []
 
         recent_conversation = _filter_removed_domain_context(
@@ -404,8 +414,11 @@ class MySQLContextBuilder:
         session_id: str,
         current_run_id: str | None,
         fast_mode: bool,
-    ) -> tuple[list[dict[str, str]], int, list[str]]:
+    ) -> tuple[list[dict[str, str]], int, list[str], tuple[int, ...], int]:
         stored_summary = self.store.get_conversation_summary(user_id=user_id, session_id=session_id)
+        parsed_summary = parse_structured_summary(stored_summary.summary_text) if stored_summary else None
+        source_ids = parsed_summary.source_message_ids if parsed_summary else ()
+
         if fast_mode:
             raw_items = list(
                 reversed(
@@ -416,24 +429,45 @@ class MySQLContextBuilder:
                     )
                 )
             )
+            queried_rows = len(raw_items)
             summarized_message_count = 0
             summary_lines: list[str] = []
+        elif (
+            stored_summary is not None
+            and parsed_summary is not None
+            and parsed_summary.last_message_id is not None
+            and parsed_summary.last_message_created_at is not None
+            and hasattr(self.store, "list_conversation_messages_after")
+        ):
+            # 阶段 1.2 增量读取：只查游标边界之后的新消息，避免每次全量扫描历史表
+            raw_items = list(
+                self.store.list_conversation_messages_after(
+                    user_id=user_id,
+                    session_id=session_id,
+                    after_created_at=parsed_summary.last_message_created_at,
+                    after_id=parsed_summary.last_message_id,
+                )
+            )
+            queried_rows = len(raw_items)
+            summarized_message_count = max(0, int(stored_summary.summarized_message_count))
+            summary_lines = _filter_removed_domain_context(visible_summary_lines(stored_summary.summary_text))
         else:
             raw_items = list(
                 reversed(self.store.list_conversation_messages(user_id=user_id, session_id=session_id))
             )
+            queried_rows = len(raw_items)
             summarized_message_count = min(
                 max(0, int(stored_summary.summarized_message_count)) if stored_summary else 0,
                 len(raw_items),
             )
             raw_items = raw_items[summarized_message_count:]
             summary_lines = (
-                _filter_removed_domain_context(stored_summary.summary_text.splitlines())
+                _filter_removed_domain_context(visible_summary_lines(stored_summary.summary_text))
                 if stored_summary and stored_summary.summary_text
                 else []
             )
         history_messages = _native_history_messages(raw_items, current_run_id=current_run_id)
-        return history_messages, summarized_message_count, summary_lines
+        return history_messages, summarized_message_count, summary_lines, source_ids, queried_rows
 
     @reuse_preparation
     def build_prompt_message_context(
@@ -455,7 +489,13 @@ class MySQLContextBuilder:
         - 历史读取独立按会话缓存（_load_prompt_history），请求内缓存键包含 query 与作用域；
         - 返回 adopted_memories 记录本轮采用的偏好/记忆与命中原因。
         """
-        history_messages, summarized_message_count, summary_lines = self._load_prompt_history(
+        (
+            history_messages,
+            summarized_message_count,
+            summary_lines,
+            summary_source_ids,
+            queried_history_rows,
+        ) = self._load_prompt_history(
             user_id=user_id,
             session_id=session_id,
             current_run_id=current_run_id,
@@ -545,6 +585,8 @@ class MySQLContextBuilder:
             summarized_message_count=summarized_message_count,
             volatile_context=volatile_context,
             adopted_memories=adopted_memories,
+            summary_source_message_ids=summary_source_ids,
+            queried_history_rows=queried_history_rows,
         )
 
     def build_observation(
@@ -624,14 +666,17 @@ class MySQLContextBuilder:
             "rendered_text": rendered_text,
         }
         stored_summary = self.store.get_conversation_summary(user_id=user_id, session_id=session_id)
+        visible_lines = visible_summary_lines(stored_summary.summary_text) if stored_summary else []
         compression = {
-            "summary_source": "stored_epoch" if stored_summary and stored_summary.summary_text else "none",
-            "summary_present": bool(stored_summary and stored_summary.summary_text),
-            "summary_line_count": len(stored_summary.summary_text.splitlines()) if stored_summary else 0,
+            "summary_source": "stored_epoch" if visible_lines else "none",
+            "summary_present": bool(visible_lines),
+            "summary_line_count": len(visible_lines),
             "summarized_message_count": prompt_context.summarized_message_count,
             "recent_window_messages": len(prompt_context.history_messages),
             "stored_summary_updated_at": getattr(stored_summary, "updated_at", None),
-            "summary_text_preview": "\n".join(stored_summary.summary_text.splitlines()[:2]) if stored_summary else "",
+            "summary_text_preview": "\n".join(visible_lines[:4]) if visible_lines else "",
+            "summary_source_message_ids": list(prompt_context.summary_source_message_ids),
+            "queried_history_rows": prompt_context.queried_history_rows,
             "cache_epoch": prompt_context.cache_epoch,
         }
         return ContextObservation(
