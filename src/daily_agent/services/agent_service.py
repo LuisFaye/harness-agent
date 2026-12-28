@@ -161,7 +161,14 @@ class AskService:
                 part for part in (effective_extra_context, document_skill_context) if part
             )
 
+        prompt_event = None
+        prompt_snapshot = None
+
         def emit_tracked_trace(event: TraceEvent | None) -> None:
+            nonlocal prompt_event, prompt_snapshot
+            if event and event.key == "prompt_ready":
+                prompt_event = event
+                prompt_snapshot = event.details["prompt_snapshot"]
             if event is None:
                 return
             state_snapshot = working_state_tracker.apply_trace(event)
@@ -185,6 +192,7 @@ class AskService:
             session_id=session_id,
             run_id=request_run_id,
             fast_mode=fast_mode,
+            turn_overrides=turn_overrides,
         )
         if client_context:
             effective_extra_context = "\n\n".join(
@@ -196,19 +204,27 @@ class AskService:
             turn = ChatTurn(self.runtime, user_id, session_id, project_id, attachment_ids)
             if attachment_ids:
                 effective_extra_context = (effective_extra_context or "") + "\n当前附件 file_id 按输入顺序为 " + ", ".join(attachment_ids)
-        prompt_snapshot = _safe_build_prompt_snapshot(
-            turn=turn,
-            query=query,
-            user_id=user_id,
-            session_id=session_id,
-            run_id=request_run_id,
-            extra_context_instructions=effective_extra_context,
-            enable_tools=not fast_mode,
-            fast_mode=fast_mode,
-            turn_overrides=turn_overrides,
-        )
-        prompt_event = _build_prompt_trace_event(prompt_snapshot)
-        emit_tracked_trace(prompt_event)
+
+        def diagnostic_prompt() -> None:
+            # 未创建模型的本地回答、命令技能、自定义执行器保留原来的诊断信息。
+            snapshot = _safe_build_prompt_snapshot(
+                turn=turn, query=query, user_id=user_id, session_id=session_id, run_id=request_run_id,
+                extra_context_instructions=effective_extra_context, enable_tools=not fast_mode,
+                fast_mode=fast_mode, turn_overrides=turn_overrides,
+            )
+            emit_tracked_trace(_build_prompt_trace_event(snapshot))
+
+        if not isinstance(self.react_runner, AgentLoopRunner) or local_response_for_simple_input(query):
+            diagnostic_prompt()
+        first_text_ms = None
+
+        def timed_stream(name: str, payload: dict[str, Any]) -> None:
+            nonlocal first_text_ms
+            if first_text_ms is None and name in {"response_delta", "response_block"}:
+                first_text_ms = int((time.perf_counter() - started_at) * 1000)
+                logger.info("ask first response duration_ms=%d", first_text_ms)
+            _emit_stream(stream_callback, name, payload)
+
         memory_event = _add_trace_details(_build_memory_trace_event(extracted), run_id=request_run_id)
         emit_tracked_trace(memory_event)
         try:
@@ -219,7 +235,7 @@ class AskService:
                 session_id=session_id,
                 extracted_memories=extracted,
                 trace_callback=emit_tracked_trace,
-                stream_callback=stream_callback,
+                stream_callback=timed_stream if stream_callback else None,
                 run_id=request_run_id,
                 extra_context_instructions=effective_extra_context,
                 attachment_images=attachment_images,
@@ -227,7 +243,10 @@ class AskService:
                 working_state_tracker=working_state_tracker,
                 turn_overrides=turn_overrides,
                 permission_mode=resolved_permission_mode,
+                on_skill_match=diagnostic_prompt if prompt_event is None else None,
             )
+            if prompt_event is None:
+                diagnostic_prompt()
             if cancellation_check and cancellation_check() and execution.status != "cancelled":
                 execution = _build_cancelled_execution(
                     plan=plan,
@@ -319,6 +338,7 @@ class AskService:
                 "started_at": started_at_iso,
                 "finished_at": finished_at_iso,
                 "duration_ms": duration_ms,
+                "first_text_ms": first_text_ms,
                 **execution.to_metadata(),
                 "trace": [item.to_metadata() for item in _prepend_trace_event(prompt_event, trace)],
                 "extracted_memories": [item.__dict__ for item in extracted],
@@ -404,6 +424,7 @@ class AskService:
         working_state_tracker: WorkingStateTracker | None = None,
         turn_overrides: tuple[tuple[str, str], ...] = (),
         permission_mode: str = "ask",
+        on_skill_match: Callable[[], None] | None = None,
     ) -> tuple[TaskPlan, ExecutionResult, list[TraceEvent]]:
         match = self.skill_gateway.resolve(query=query, user_id=user_id, session_id=session_id)
         if not match:
@@ -441,6 +462,8 @@ class AskService:
             trace = _build_react_trace(plan=plan, execution=execution, extracted_memories=extracted_memories)
             return plan, execution, trace
 
+        if on_skill_match:
+            on_skill_match()
         previous_inputs = match.session.inputs if match.session else {}
         previous_state = match.session.state if match.session else {}
         logger.info(
@@ -697,6 +720,7 @@ class AskService:
         session_id: str,
         run_id: str,
         fast_mode: bool,
+        turn_overrides: tuple[tuple[str, str], ...] = (),
     ) -> str:
         """把前端回显的最近消息压成临时上下文，并去掉已在原生历史里的部分。
 
@@ -715,6 +739,8 @@ class AskService:
                 token_budget=settings.context_token_budget,
                 current_run_id=run_id,
                 fast_mode=fast_mode,
+                query=query,
+                turn_overrides=turn_overrides,
             ).history_messages
         except Exception:
             history_messages = []
@@ -910,6 +936,9 @@ def _handle_executor_progress(
     trace_callback: TraceCallback | None,
     stream_callback: StreamCallback | None,
 ) -> None:
+    if event_name == "prompt_ready":
+        _emit_trace(trace_callback, _build_prompt_trace_event(payload))
+        return
     if event_name == "response_delta":
         stream_payload: dict[str, str] = {"delta": str(payload.get("delta") or "")}
         if payload.get("text") is not None:

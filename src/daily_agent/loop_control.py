@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections import Counter
@@ -33,6 +34,7 @@ TOOL_LIMIT_BLOCKED = "LOOP_GUARD_TOOL_LIMIT_BLOCKED"
 TIME_LIMIT_BLOCKED = "LOOP_GUARD_TIME_LIMIT_BLOCKED"
 PERMISSION_DENIED_BLOCKED = "LOOP_GUARD_PERMISSION_DENIED"
 CANCELLED_BLOCKED = "LOOP_GUARD_CANCELLED"
+LOCATION_BLOCKED = "LOOP_GUARD_LOCATION_BLOCKED"
 NEEDS_VERIFICATION_BLOCKED = "LOOP_GUARD_NEEDS_VERIFICATION"
 
 
@@ -77,6 +79,7 @@ class AgentLoopControl:
         self.receipt_checker = receipt_checker
         self.input_version_fn = input_version_fn
         self._uncertain_writes: set[str] = set()
+        self._location_failures: Counter[tuple[str, str]] = Counter()
         self.s1_policy = S1ExecutionPolicy(
             max_tool_calls=self.max_tool_calls,
             max_transient_retries=max_transient_retries,
@@ -119,6 +122,7 @@ class AgentLoopControl:
         arguments = apply_search_argument_policy(self.user_query, function_name, business_arguments(arguments))
         arguments = _apply_weather_argument_policy(self.user_query, function_name, arguments)
         signature = _call_signature(function_name, arguments)
+        location = _weather_location(function_name, arguments)
         input_version = (
             self.input_version_fn(function_name, arguments) if self.input_version_fn else "v1"
         )
@@ -165,6 +169,15 @@ class AgentLoopControl:
                 self._remember_block(signature, reason)
                 return reason
 
+            if location and authorized and not cancelled:
+                city, region = location
+                # 只拦截重复换写法的同一地点。新省份、另一城市或其他工具都可继续查询。
+                failures = sum(n for (name, _), n in self._location_failures.items() if name == city)
+                if failures >= 2 and (not region or self._location_failures[location]):
+                    reason = f"{LOCATION_BLOCKED}: 同一地点已连续定位失败，请停止改写地名，询问用户或改用其他来源。"
+                    self._blocked_count += 1
+                    self._remember_block(signature, reason)
+                    return reason
             decision = self.s1_policy.decide(
                 tool_name=function_name,
                 arguments=arguments,
@@ -267,6 +280,8 @@ class AgentLoopControl:
                 raise
         except Exception as exc:
             with self._lock:
+                if location and any(token in str(exc) for token in ("没有找到城市", "存在歧义")):
+                    self._location_failures[location] += 1
                 self.s1_policy.record_outcome(
                     tool_name=function_name,
                     arguments=arguments,
@@ -278,6 +293,8 @@ class AgentLoopControl:
             raise
 
         with self._lock:
+            if location:
+                self._location_failures.pop(location, None)
             is_timeout_text = isinstance(result, str) and "timeout" in result.lower() and "error" in result.lower()
             self.s1_policy.record_outcome(
                 tool_name=function_name,
@@ -350,6 +367,8 @@ def loop_guard_reason(value: str | None) -> str | None:
         return "任务已取消，已阻止后续工具调用"
     if NEEDS_VERIFICATION_BLOCKED in text:
         return "写操作状态未核实，已暂停并禁止重复写入"
+    if LOCATION_BLOCKED in text:
+        return "同一地点多次定位失败，已停止重复尝试"
     if REPEATED_CALL_BLOCKED in text:
         return "检测到相同工具和参数的重复调用，已在执行前拦截"
     if TOOL_LIMIT_BLOCKED in text:
@@ -366,6 +385,16 @@ def _call_signature(function_name: str, arguments: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         normalized = repr(arguments)
     return f"{function_name}:{normalized}"
+
+
+def _weather_location(function_name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
+    if function_name != "weather_query":
+        return None
+    text = str(arguments.get("city") or "").strip()
+    match = re.fullmatch(r"(?:(.{2,8}省))?([一-鿿]{2,12}?)市?", text)
+    if not match:
+        return None
+    return match.group(2), match.group(1) or ""
 
 
 def _apply_weather_argument_policy(user_query: str, function_name: str, arguments: dict[str, Any]) -> dict[str, Any]:

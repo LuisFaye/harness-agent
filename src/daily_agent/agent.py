@@ -29,7 +29,9 @@ from daily_agent.request_preparation import reuse_preparation
 from daily_agent.context import MySQLContextBuilder, PromptMessageContext
 from daily_agent.errors import DependencyError, MissingConfigError
 from daily_agent.planner import TaskPlan
-from daily_agent.skill_catalog import SkillRecord, list_enabled_skill_records
+from daily_agent.skill_catalog import SkillRecord
+from daily_agent.agent_catalog import building_agent, build_definitions, list_enabled_skill_records
+from daily_agent.response_route import prefer_direct_answer
 from daily_agent.skill_tools import build_skill_tools
 from daily_agent.search_policy import build_search_policy_instructions
 from daily_agent.mcp_runtime import get_mcp_runtime
@@ -123,8 +125,15 @@ class PromptSnapshot:
 
     @property
     def prompt_text(self) -> str:
+        def preview(item):
+            text = str(item.get("content") or "")
+            if len(text) > 500 and text.startswith("<current_turn_context>"):
+                # 运行时事实较长时，仍保留尾部的本轮临时指令，总长度不增加。
+                return text[:299] + "…" + text[-200:]
+            return text[:500]
+
         message_preview = "\n".join(
-            f"- {item.get('role', 'unknown')}: {str(item.get('content') or '')[:500]}"
+            f"- {item.get('role', 'unknown')}: {preview(item)}"
             for item in self.input_messages[-8:]
         )
         sections = [
@@ -380,17 +389,20 @@ def build_prompt_snapshot(
     selected_tools: tuple[str, ...] | None = None,
 ) -> PromptSnapshot:
     settings = load_settings()
-    enabled_skills = list_enabled_skill_records() if enable_tools else []
-    tool_skills = [item for item in enabled_skills if item.interaction_mode == "react_tool"]
-    skill_tool_names = _skill_tool_names(tool_skills) if enable_tools else []
-    active_skills = _active_skill_records(enabled_skills, skill_tool_names)
-    mcp_tool_names = _connected_mcp_tool_names() if enable_tools else []
-    database_tool_names = _database_tool_names() if enable_tools else []
-    tool_names = sorted(dict.fromkeys([*skill_tool_names, *mcp_tool_names, *database_tool_names]))
     if selected_tools is not None:
+        # 诊断和执行使用同一组经授权的工具，空元组表示不向本轮暴露任何工具。
         tool_names = list(selected_tools)
-        active_skills = [item for item in active_skills
+        enabled_skills = list_enabled_skill_records() if enable_tools and tool_names else []
+        active_skills = [item for item in enabled_skills
                          if str(item.tool_name or item.name).replace("-", "_") in tool_names]
+    else:
+        enabled_skills = list_enabled_skill_records() if enable_tools else []
+        tool_skills = [item for item in enabled_skills if item.interaction_mode == "react_tool"]
+        skill_tool_names = _skill_tool_names(tool_skills) if enable_tools else []
+        active_skills = _active_skill_records(enabled_skills, skill_tool_names)
+        mcp_tool_names = _connected_mcp_tool_names() if enable_tools else []
+        database_tool_names = _database_tool_names() if enable_tools else []
+        tool_names = sorted(dict.fromkeys([*skill_tool_names, *mcp_tool_names, *database_tool_names]))
     skill_names = [item.name for item in active_skills]
     try:
         message_context = MySQLContextBuilder().build_prompt_message_context(
@@ -465,6 +477,7 @@ def build_prompt_snapshot(
     )
 
 
+@building_agent()
 def build_agent(
     user_id: str = "default",
     session_id: str = "default",
@@ -522,6 +535,14 @@ def build_agent(
         if routing_decision.action in {"block_no_vision", "pause_budget_exceeded", "needs_receipt_check"} or not routing_decision.selected_model_id:
             raise MissingConfigError(routing_decision.reason)
         effective_settings = replace(settings, model_id=routing_decision.selected_model_id)
+
+    # 简单问答只调整本轮思考强度，保留原有工具、上下文、权限、结构化输出和确认能力。
+    standalone = not (
+        has_image or extra_tools or project_id or task_id or has_pending_confirmation
+        or extra_context_instructions or confirmed_tool_names or explicit_tool_ids or plan or turn_overrides
+    )
+    if enable_tools and standalone and prefer_direct_answer(query) and effective_settings.model_thinking_enabled:
+        effective_settings = replace(effective_settings, model_thinking_enabled=False)
 
     active_tools: list = []
     if enable_tools:
@@ -644,7 +665,9 @@ def build_agent(
         use_json_mode=enable_tools,
         telemetry=effective_settings.agno_telemetry,
     )
+    agent._harness_prompt_snapshot = snapshot
     agent._harness_runtime_audit = {
+        "thinking_enabled": getattr(effective_settings, "model_thinking_enabled", None),
         "selected_model_id": getattr(effective_settings, "model_id", None),
         "routing_decision": routing_decision.to_dict() if routing_decision else None,
         "tool_audit": tool_audit,
@@ -684,9 +707,6 @@ def build_fast_agent(
     except ImportError as exc:
         raise DependencyError("缺少 agno 依赖，请先运行 pip install -e \".[dev]\"。") from exc
 
-    resolved_permission_mode = normalize_permission_mode(permission_mode)
-    active_tools = apply_permission_mode_to_tools(active_tools, resolved_permission_mode)
-
     snapshot = build_prompt_snapshot(
         query=query,
         user_id=user_id,
@@ -716,6 +736,7 @@ def build_fast_agent(
         markdown=True,
         telemetry=settings.agno_telemetry,
     )
+    agent._harness_prompt_snapshot = snapshot
     agent._harness_runtime_audit = {"selected_model_id": fast_settings.model_id, "project_id": project_id}
     return agent
 
@@ -910,18 +931,6 @@ def _build_skill_loaders(local_skills_cls) -> list:
     return [local_skills_cls(str(skill.path), validate=False) for skill in document_skills]
 
 
-def _build_tool_name_snapshot(*, enable_tools: bool) -> list[str]:
-    if not enable_tools:
-        return []
-    return sorted(dict.fromkeys([*_skill_tool_names(list_enabled_skill_records()), *_connected_mcp_tool_names()]))
-
-
-def _build_skill_name_snapshot(*, enable_tools: bool) -> list[str]:
-    if not enable_tools:
-        return []
-    return [item.name for item in list_enabled_skill_records()]
-
-
 def _skill_tool_names(skills: list[SkillRecord]) -> list[str]:
     """汇总 Prompt Snapshot 展示用的工具名：Skill 工具 + 原生 Workspace/Shell/Git 工具。
 
@@ -936,51 +945,9 @@ def _skill_tool_names(skills: list[SkillRecord]) -> list[str]:
         tool_name = skill.tool_name or skill.name
         if tool_name:
             names.append(str(tool_name).replace("-", "_"))
-    names.extend(_workspace_tool_names())
-    names.extend(_shell_tool_names())
-    names.extend(_git_tool_names())
-    names.extend(_artifact_tool_names())
+    native = {"workspace", "shell", "git", "artifact"}
+    names.extend(item.name for item in registry.list_tools() if item.source_type in native and item.available)
     return sorted(dict.fromkeys(names))
-
-
-def _workspace_tool_names() -> list[str]:
-    """返回当前启用的原生工作区 Tool 名，供快照和当前能力说明使用。"""
-    registry = ToolRegistry()
-    return sorted(
-        item.name
-        for item in registry.list_tools()
-        if item.source_type == "workspace" and item.available
-    )
-
-
-def _shell_tool_names() -> list[str]:
-    """返回当前启用的原生 Shell Tool 名，供快照和当前能力说明使用。"""
-    registry = ToolRegistry()
-    return sorted(
-        item.name
-        for item in registry.list_tools()
-        if item.source_type == "shell" and item.available
-    )
-
-
-def _git_tool_names() -> list[str]:
-    """返回当前启用的原生 Git Tool 名，供快照和当前能力说明使用。"""
-    registry = ToolRegistry()
-    return sorted(
-        item.name
-        for item in registry.list_tools()
-        if item.source_type == "git" and item.available
-    )
-
-
-def _artifact_tool_names() -> list[str]:
-    """返回当前启用的原生 Artifact Tool 名，供快照和当前能力说明使用。"""
-    registry = ToolRegistry()
-    return sorted(
-        item.name
-        for item in registry.list_tools()
-        if item.source_type == "artifact" and item.available
-    )
 
 
 def _active_skill_records(skills: list[SkillRecord], skill_tool_names: list[str]) -> list[SkillRecord]:
@@ -1003,10 +970,12 @@ def _connected_mcp_tool_names() -> list[str]:
 
 def _connected_mcp_tools() -> list[Any]:
     runtime = get_mcp_runtime()
-    registry = ToolRegistry()
+    definitions = build_definitions()
+    if definitions is None:
+        definitions = ToolRegistry().list_tools(connected_server_ids=runtime.connected_server_ids())
     enabled_ids = {
         item.tool_id
-        for item in registry.list_tools(connected_server_ids=runtime.connected_server_ids())
+        for item in definitions
         if item.source_type == "mcp" and item.available
     }
     return runtime.build_agent_tools(enabled_tool_ids=enabled_ids)

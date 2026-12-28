@@ -32,6 +32,7 @@ from daily_agent.loop_outcomes import (
     should_report_missing_tool_call,
     should_return_needs_input,
 )
+from daily_agent.model_stream import MODEL_RETRY_EVENT
 from daily_agent.model_request_capture import (
     capturing_model_requests,
     snapshot_captured_model_requests,
@@ -188,6 +189,19 @@ class ReactPauseStore:
             updated_at=str(raw.get("updated_at") or ""),
             expires_at=str(raw.get("expires_at")) if raw.get("expires_at") is not None else None,
         )
+
+
+def _agent_ready(agent, turn, progress_callback: ProgressCallback | None) -> None:
+    audit = getattr(agent, "_harness_runtime_audit", {})
+    if turn:
+        turn.audit.update(audit)
+    snapshot = getattr(agent, "_harness_prompt_snapshot", None)
+    if progress_callback and snapshot is not None:
+        metadata = snapshot.to_metadata()
+        metadata["model_id"] = audit.get("selected_model_id") or metadata["model_id"]
+        progress_callback("prompt_ready", metadata)
+
+
 class AgentLoopRunner:
     """用单一 Agno Agent 循环驱动「理解 -> 自主调工具 -> 回答」。"""
     def __init__(
@@ -324,8 +338,7 @@ class AgentLoopRunner:
                     user_id=user_id, project_id=turn.project_id, task_id=None, tool_id=name)
                 factory_kwargs.update(turn.options(images=bool(vision_images), fast=fast_response))
             agent = selected_factory(**factory_kwargs)
-            if turn:
-                turn.audit.update(getattr(agent, "_harness_runtime_audit", {}))
+            _agent_ready(agent, turn, progress_callback)
         except MissingConfigError as exc:
             logger.warning("agent loop cannot start: reason=model_config")
             return self._error_result(
@@ -389,7 +402,7 @@ class AgentLoopRunner:
                 if turn and turn.fallback(bool(vision_images)):
                     factory_kwargs.update(turn.options(images=bool(vision_images), fast=fast_response))
                     agent = selected_factory(**factory_kwargs)
-                    turn.audit.update(getattr(agent, "_harness_runtime_audit", {}))
+                    _agent_ready(agent, turn, progress_callback)
                 retry_events = stream_agent_run(agent, query, **run_kwargs)
                 # 外层重试是同一轮 ask 的真实执行，usage 继续累加，避免重复或丢失。
                 result = self._run_loop(
@@ -535,8 +548,7 @@ class AgentLoopRunner:
                 ):
                     resume_kwargs["permission_mode"] = permission_mode
             agent = self.agent_factory(**resume_kwargs)
-            if turn:
-                turn.audit.update(getattr(agent, "_harness_runtime_audit", {}))
+            _agent_ready(agent, turn, progress_callback)
         except MissingConfigError as exc:
             logger.warning("agent loop resume cannot start: reason=model_config")
             return self._error_result(
@@ -804,6 +816,10 @@ class AgentLoopRunner:
                     ),
                     usage=dict(effective_usage),
                 )
+            if event is MODEL_RETRY_EVENT:
+                if progress_callback:
+                    progress_callback("model_retry", {})
+                continue
             event_type = _normalize_event_type(getattr(event, "event", ""))
             if not event_type and _is_run_output_object(event):
                 # yield_run_output=True 时，Agno 在事件流末尾再 yield 一次 RunOutput：

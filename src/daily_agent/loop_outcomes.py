@@ -77,4 +77,10 @@ def _query_requires_lookup(query: str) -> bool:
         "搜索", "查询", "查一下", "查下", "帮我查", "最新", "实时", "股价", "股票", "价格",
         "天气", "weather", "price", "stock", "quote",
     )
-    return any(token in str(query or "").lower() for token in lookup_tokens)
+    text = str(query or "").lower()
+    # “慢查询”是技术名词。只有明确在问概念或通用成因时才排除它，仍检查其余实时意图。
+    if any(word in text for word in ("常见原因", "一般原因", "概念", "什么是", "是什么")) and not any(
+        word in text for word in ("当前", "我的", "我们", "线上", "生产", "本地", "日志", "连接", "今天", "昨天")
+    ):
+        text = text.replace("慢查询", "")
+    return any(token in text for token in lookup_tokens)

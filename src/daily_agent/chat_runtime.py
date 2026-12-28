@@ -12,6 +12,7 @@ from daily_agent.model_router import ModelPoolEntry, ModelPoolRouter
 from daily_agent.s4_tool_retrieval import DynamicToolSelector, ToolCatalogEntry
 from daily_agent.tool_governance import ToolGovernanceManager
 from daily_agent.tool_registry import ToolRegistry
+from daily_agent.agent_catalog import build_definitions
 
 
 def model_pool(settings, config):
@@ -80,7 +81,10 @@ class TurnGovernance(ToolGovernanceManager):
             return set()
         allowed = self.shared.restrict_registered(self.names, user_id, project_id, task_id)
         try:
-            definitions = ToolRegistry().list_tools()
+            definitions = build_definitions()
+            if definitions is None:
+                # 真正调用工具时已经离开构建阶段，实时检查禁用和撤权。
+                definitions = ToolRegistry().list_tools()
             permitted = None
             if project_id:
                 project = self.projects.get_project(project_id, user_id=user_id)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from unittest.mock import MagicMock
 
 from daily_agent.agent import (
     PERMISSION_MODE_ASK,
@@ -136,7 +137,12 @@ def test_react_runner_forwards_permission_mode_to_agent_factory():
     assert captured_kwargs.get("permission_mode") == "full_access"
 
 
-def test_ask_service_skips_skill_confirmation_when_permission_mode_allows():
+def test_ask_service_skips_skill_confirmation_when_permission_mode_allows(monkeypatch):
+    from daily_agent.context import PromptMessageContext
+    context = MagicMock()
+    context.return_value.build_prompt_message_context.return_value = PromptMessageContext("", [], "test", 0)
+    monkeypatch.setattr("daily_agent.agent.MySQLContextBuilder", context)
+
     skill = SkillRecord(
         name="agent-browser",
         tool_name="agent_browser",
@@ -193,6 +199,7 @@ def test_ask_service_skips_skill_confirmation_when_permission_mode_allows():
     session_store = _StubSessionStore()
     service = AskService(
         skill_gateway=_StubGateway(),
+        store_factory=MagicMock(),
         skill_slot_filler=_StubSlotFiller(),
         skill_runtime=_StubSkillRuntime(),
         skill_session_store=session_store,
@@ -200,7 +207,6 @@ def test_ask_service_skips_skill_confirmation_when_permission_mode_allows():
     )
     # 避免访问 MySQL
     service._safe_add_history = lambda **kwargs: None
-    service._safe_record_conversation = lambda **kwargs: None
     service._safe_client_context = lambda *args, **kwargs: ""
     service._safe_response_constraints = lambda **kwargs: (None, None, None)
 
