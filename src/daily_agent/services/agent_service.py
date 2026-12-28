@@ -91,6 +91,7 @@ class AskService:
         skill_slot_filler: SkillSlotFiller | None = None,
         working_directory: str | None = None,
     ) -> None:
+        self.runtime = None
         self.settings = settings or load_settings()
         if react_runner is not None:
             self.react_runner = react_runner
@@ -127,6 +128,7 @@ class AskService:
         suppress_user_message: bool = False,
         user_message_persisted: bool = False,
         client_messages: list[Any] | None = None,
+        project_id: str | None = None,
     ) -> AskServiceResult:
         request_run_id = run_id or generate_run_id("ask")  # API 可提前创建；CLI 不传时仍保持兼容。
         started_at = time.perf_counter()
@@ -165,13 +167,8 @@ class AskService:
             for item in extracted
             if getattr(item, "scope", "user") == "turn" and item.key and item.value
         )
-        if turn_overrides:
-            turn_note = "本轮临时偏好（仅本轮生效，不影响后续会话）：" + "；".join(
-                f"{k}={v}" for k, v in turn_overrides
-            )
-            effective_extra_context = "\n\n".join(
-                part for part in (effective_extra_context, turn_note) if part
-            )
+        # R13：当轮偏好统一通过 turn_overrides 传入 prompt_snapshot 与 build_agent 单一路径，
+        # 不再向 extra_context 重复拼接一份 turn_note，消除记录与最终请求不一致或重复冲突。
         # 前端回显的最近消息要在历史读出来之后才能去重；这次读取与下面的 prompt
         # 快照共用同一个 preparation 缓存，不会多读一次数据库。
         client_context = self._safe_client_context(
@@ -186,7 +183,14 @@ class AskService:
             effective_extra_context = "\n\n".join(
                 part for part in (client_context, effective_extra_context) if part
             )
+        turn = None
+        if self.runtime:
+            from daily_agent.chat_runtime import ChatTurn
+            turn = ChatTurn(self.runtime, user_id, session_id, project_id, attachment_ids)
+            if attachment_ids:
+                effective_extra_context = (effective_extra_context or "") + "\n当前附件 file_id 按输入顺序为 " + ", ".join(attachment_ids)
         prompt_snapshot = _safe_build_prompt_snapshot(
+            turn=turn,
             query=query,
             user_id=user_id,
             session_id=session_id,
@@ -202,6 +206,7 @@ class AskService:
         emit_tracked_trace(memory_event)
         try:
             plan, execution, trace = self._run_skill_or_loop(
+                turn=turn,
                 query=query,
                 user_id=user_id,
                 session_id=session_id,
@@ -213,6 +218,7 @@ class AskService:
                 attachment_images=attachment_images,
                 cancellation_check=cancellation_check,
                 working_state_tracker=working_state_tracker,
+                turn_overrides=turn_overrides,
             )
             if cancellation_check and cancellation_check() and execution.status != "cancelled":
                 execution = _build_cancelled_execution(
@@ -254,6 +260,10 @@ class AskService:
             )
             if prompt_snapshot is not None:
                 prompt_snapshot["run_id"] = effective_run_id
+                if turn and turn.audit:
+                    prompt_snapshot["runtime"] = turn.audit
+                    prompt_snapshot["model_id"] = turn.audit.get("selected_model_id")
+                    prompt_snapshot["tool_names"] = turn.audit.get("tool_audit", {}).get("final_tool_names", [])
             # 运行循环会先发出 final_response/running，便于前端即时展示“正在整理回复”。
             # 这里必须用最终 ExecutionResult 覆盖同 key 事件并补发终态，否则 NDJSON 已结束时
             # 页面仍会残留 running。终态只更新时间线，不重复推进已经 finish 的 WorkingState。
@@ -372,6 +382,7 @@ class AskService:
     def _run_skill_or_loop(
         self,
         *,
+        turn=None,
         query: str,
         user_id: str,
         session_id: str,
@@ -383,26 +394,38 @@ class AskService:
         attachment_images: list[Any] | None = None,
         cancellation_check: CancellationCheck | None = None,
         working_state_tracker: WorkingStateTracker | None = None,
+        turn_overrides: tuple[tuple[str, str], ...] = (),
     ) -> tuple[TaskPlan, ExecutionResult, list[TraceEvent]]:
         match = self.skill_gateway.resolve(query=query, user_id=user_id, session_id=session_id)
         if not match:
             logger.info("skill route miss，进入 Agent loop 主链路")
-            execution = self.react_runner.run(
-                query=query,
-                user_id=user_id,
-                session_id=session_id,
-                progress_callback=lambda event_name, payload: _handle_executor_progress(
+            run_kwargs: dict[str, Any] = {
+                "query": query,
+                "user_id": user_id,
+                "session_id": session_id,
+                "progress_callback": lambda event_name, payload: _handle_executor_progress(
                     event_name=event_name,
                     payload=payload,
                     trace_callback=trace_callback,
                     stream_callback=stream_callback,
                 ),
-                run_id=run_id,
-                extra_context_instructions=extra_context_instructions,
-                attachment_images=attachment_images,
-                cancellation_check=cancellation_check,
-                working_state_tracker=working_state_tracker,
-            )
+                "run_id": run_id,
+                "extra_context_instructions": extra_context_instructions,
+                "attachment_images": attachment_images,
+                "cancellation_check": cancellation_check,
+                "working_state_tracker": working_state_tracker,
+            }
+            if turn_overrides:
+                import inspect
+
+                sig = inspect.signature(self.react_runner.run)
+                if "turn_overrides" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                ):
+                    run_kwargs["turn_overrides"] = turn_overrides
+            if turn and isinstance(self.react_runner, AgentLoopRunner):
+                run_kwargs["turn"] = turn
+            execution = self.react_runner.run(**run_kwargs)
             plan = execution.plan
             trace = _build_react_trace(plan=plan, execution=execution, extracted_memories=extracted_memories)
             return plan, execution, trace
@@ -455,6 +478,16 @@ class AskService:
                 trace = _build_skill_trace(match=match, plan=plan, execution=execution, extracted_memories=extracted_memories)
                 return plan, execution, trace
 
+        if turn:
+            if (match.session and match.session.status == SKILL_STATUS_NEEDS_CONFIRMATION
+                    and previous_state.get("project_id") != turn.project_id):
+                raise PermissionError("确认对应项目已变更，请重新发起。")
+            name = str(match.skill.tool_name or match.skill.name).replace("-", "_")
+            turn.governance.names = {name}
+            allowed, reason = turn.governance.check_tool_invocation(
+                user_id=user_id, project_id=turn.project_id, task_id=None, tool_id=name)
+            if not allowed:
+                raise PermissionError(reason)
         routed_inputs = dict(match.routed_inputs or {})
         if match.session and match.session.status == SKILL_STATUS_NEEDS_INPUT:
             logger.info("skill session resumed for missing inputs")
@@ -505,7 +538,7 @@ class AskService:
                 tool_name=match.skill.tool_name,
                 status=SKILL_STATUS_NEEDS_CONFIRMATION,
                 inputs=slot_result.inputs,
-                state={"phase": "awaiting_confirmation"},
+                state={"phase": "awaiting_confirmation", "project_id": turn.project_id if turn else None},
                 run_id=run_id,
                 interaction_mode=match.skill.interaction_mode,
             )
@@ -932,6 +965,7 @@ def _safe_build_prompt_snapshot(
     enable_tools: bool = True,
     fast_mode: bool = False,
     turn_overrides: tuple[tuple[str, str], ...] = (),
+    turn=None,
 ) -> dict[str, Any]:
     # 本地可回答的输入不应为诊断快照枚举 MCP、扫描技能和读取完整上下文。
     # 实际 Runner 仍优先检查待确认任务，问候不能绕过原有续接与确认流程。
@@ -945,6 +979,7 @@ def _safe_build_prompt_snapshot(
         ).to_metadata()
     try:
         return build_prompt_snapshot(
+            **({"project_store": turn.project_store, "project_id": turn.project_id, "selected_tools": ()} if turn else {}),
             query=query,
             user_id=user_id,
             session_id=session_id,

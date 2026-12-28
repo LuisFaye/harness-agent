@@ -18,7 +18,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ToolDefinition } from "@/lib/api/management-schemas";
 
-import { compactCapabilityText, riskLabel } from "./capability-format";
+import { compactCapabilityText, riskLabel, sourceTypeLabel } from "./capability-format";
 
 const PAGE_SIZE = 6;
 
@@ -111,7 +111,7 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
             value={sourceType}
           >
             <option value="all">全部来源</option>
-            {sourceTypes.map((source) => <option key={source} value={source}>{source}</option>)}
+            {sourceTypes.map((source) => <option key={source} value={source}>{sourceTypeLabel(source)}</option>)}
           </select>
         </label>
       </div>
@@ -148,7 +148,7 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
               </header>
               <div className="mt-3.5 flex flex-wrap gap-1.5 text-xs">
                 <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">
-                  {item.source_type} · {item.source_id}
+                  {sourceTypeLabel(item.source_type)} · {item.source_id}
                 </span>
                 <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">
                   {riskLabel(item.risk_level)}

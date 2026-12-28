@@ -46,6 +46,7 @@ export const workingStateEvidenceSchema = z.object({
 }).passthrough();
 
 export const workingStateSchema = z.object({
+  task_id: z.string().optional(),
   run_id: z.string().min(1),
   goal_summary: z.string(),
   phase: z.string().min(1),
@@ -146,7 +147,7 @@ export const streamPayloadSchemas = {
     citation_bundle: citationBundleSchema.optional().nullable(),
   }).passthrough(),
   run_waiting: z.object({
-    status: z.enum(["needs_input", "needs_confirmation"]),
+    status: z.enum(["needs_input", "needs_confirmation", "needs_verification"]),
     missing_info: z.array(z.string()),
     interaction: z.object({
       type: z.literal("database_connection"),

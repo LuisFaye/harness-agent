@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import fcntl
 import json
 from pathlib import Path
+import re
 import threading
 from typing import Any, Iterator
 import uuid
@@ -45,6 +46,7 @@ class AutomationStore:
         self.plans_dir = self.root / "plans"
         self.notifications_path = self.root / "notifications.json"
         self.dedupe_path = self.root / "trigger_dedupe.json"
+        self.heartbeat_path = self.root / "scheduler_heartbeat.json"
         self.lock_path = self.root / ".automations.lock"
         self._thread_lock = threading.RLock()
 
@@ -290,12 +292,14 @@ class AutomationStore:
         *,
         status: str,
         task_id: str | None = None,
+        confirmation_id: str | None = None,
         summary: str = "",
         error_message: str | None = None,
         artifact_id: str | None = None,
         result_fingerprint: str | None = None,
         diff_summary: str | None = None,
         notified: bool = False,
+        result_verification: str | None = None,
         now_utc: datetime | None = None,
     ) -> AutomationPlan:
         now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -307,6 +311,7 @@ class AutomationStore:
             if delivery is None:
                 raise AutomationStoreError(f"投递记录 {delivery_id} 不存在。")
             delivery.status = status
+            delivery.confirmation_id = confirmation_id
             if task_id is not None:
                 delivery.task_id = task_id
             delivery.summary = summary
@@ -315,6 +320,10 @@ class AutomationStore:
             delivery.result_fingerprint = result_fingerprint
             delivery.diff_summary = diff_summary
             delivery.notified = notified
+            if result_verification is not None:
+                delivery.result_verification = result_verification
+            else:
+                delivery.result_verification = "verified" if status == "completed" else "not_applicable"
             delivery.finished_at = now.isoformat()
 
             if status == "completed":
@@ -369,13 +378,83 @@ class AutomationStore:
                     return AutomationNotification.from_dict(item)
             raise AutomationNotFoundError("通知不存在或无权访问。")
 
-    def get_health_snapshot(self, *, now_utc: datetime | None = None) -> dict[str, Any]:
-        """部署与排障快照（无法读取的指标如实地标为 unknown，3.2.6）。"""
+    def record_scheduler_heartbeat(
+        self,
+        *,
+        worker_id: str,
+        scanned_count: int = 0,
+        last_error: str | None = None,
+        now_utc: datetime | None = None,
+    ) -> dict[str, Any]:
+        """记录真实调度进程最近一次心跳与扫描结果（R11）。"""
         now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        plans = self.list_plans()
+        payload = {
+            "worker_id": worker_id,
+            "last_heartbeat_utc": now.isoformat(),
+            "last_success_scan_utc": now.isoformat() if not last_error else None,
+            "scanned_count": int(scanned_count),
+            "last_error": last_error,
+        }
+        with self._locked():
+            tmp = self.heartbeat_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.heartbeat_path)
+        return payload
+
+    def get_scheduler_heartbeat(
+        self,
+        *,
+        now_utc: datetime | None = None,
+        max_stale_seconds: int = 120,
+    ) -> dict[str, Any]:
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        if not self.heartbeat_path.is_file():
+            return {"status": "unknown", "healthy": False, "last_heartbeat_utc": None}
+        try:
+            raw = json.loads(self.heartbeat_path.read_text(encoding="utf-8"))
+            ts_str = raw.get("last_heartbeat_utc")
+            if not ts_str:
+                return {"status": "unknown", "healthy": False, "last_heartbeat_utc": None}
+            age = (now - datetime.fromisoformat(ts_str).astimezone(timezone.utc)).total_seconds()
+            healthy = age <= max_stale_seconds and not raw.get("last_error")
+            return {
+                "status": "active" if healthy else "stale",
+                "healthy": healthy,
+                "age_seconds": round(max(0.0, age), 2),
+                "worker_id": raw.get("worker_id"),
+                "last_heartbeat_utc": ts_str,
+                "last_success_scan_utc": raw.get("last_success_scan_utc"),
+                "last_error": raw.get("last_error"),
+            }
+        except Exception:
+            return {"status": "unknown", "healthy": False, "last_heartbeat_utc": None}
+
+    def get_health_snapshot(
+        self,
+        *,
+        user_id: str | None = None,
+        is_admin: bool = False,
+        executor_ready: bool | None = None,
+        scheduler_active: bool = False,
+        now_utc: datetime | None = None,
+    ) -> dict[str, Any]:
+        """部署与排障快照：普通成员严格按身份过滤，管理员全量统计且对错误摘要脱敏（R02/R11）。"""
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        if is_admin:
+            plans = self.list_plans()
+            scope = "all_users_admin"
+        else:
+            if not user_id:
+                plans = []
+            else:
+                plans = self.list_plans(user_id=user_id)
+            scope = "current_user_only"
+
         enabled = [p for p in plans if p.status == PLAN_STATUS_ENABLED]
         paused = [p for p in plans if p.status == PLAN_STATUS_PAUSED]
         backlog = 0
+        verified_completed = 0
+        unverified_legacy_completed = 0
         recent_failures: list[dict[str, Any]] = []
         for p in enabled:
             if p.next_run_at_utc:
@@ -385,27 +464,48 @@ class AutomationStore:
                 except ValueError:
                     pass
         for p in plans:
+            for d in p.deliveries:
+                if d.status == "completed":
+                    if d.result_verification == "unverified_legacy":
+                        unverified_legacy_completed += 1
+                    else:
+                        verified_completed += 1
             for d in reversed(p.deliveries[-5:]):
                 if d.status in {"failed", "denied"}:
+                    err_msg = _redact_error_summary(d.error_message) if is_admin else d.error_message
                     recent_failures.append(
                         {
                             "plan_id": p.plan_id,
-                            "plan_name": p.name,
+                            "plan_name": p.name if not is_admin else f"plan:{p.plan_id[-6:]}",
                             "delivery_id": d.delivery_id,
                             "status": d.status,
-                            "error_message": d.error_message,
+                            "error_message": err_msg,
                             "created_at": d.created_at,
                         }
                     )
+        hb = self.get_scheduler_heartbeat(now_utc=now)
+        if is_admin:
+            hb["last_error"] = _redact_error_summary(hb.get("last_error"))
+        else:
+            hb = {k: v for k, v in hb.items() if k not in {"last_error", "worker_id"}}
+        effective_scheduler_active = bool(scheduler_active or hb.get("healthy"))
         return {
+            "scope": scope,
             "scheduler_backend": "harness_local_flock_scheduler",
             "agno_scheduler_status": "deferred_f6_missing_mysql_and_croniter",
+            "executor_ready": executor_ready if executor_ready is not None else False,
+            "manual_execution_enabled": bool(executor_ready),
+            "event_execution_enabled": bool(executor_ready),
+            "scheduled_execution_enabled": effective_scheduler_active,
+            "scheduler_heartbeat": hb,
             "total_plans": len(plans),
             "enabled_plans": len(enabled),
             "paused_plans": len(paused),
             "due_backlog": backlog,
+            "verified_completed_deliveries": verified_completed,
+            "unverified_legacy_deliveries": unverified_legacy_completed,
             "recent_failures": recent_failures[:10],
-            "worker_heartbeat": "unknown",
+            "worker_heartbeat": hb["status"] if hb["status"] != "unknown" else ("active" if scheduler_active else "unknown"),
             "checked_at_utc": now.isoformat(),
         }
 
@@ -456,3 +556,17 @@ class AutomationStore:
         tmp = self.notifications_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.notifications_path)
+
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PATH_RE = re.compile(r"(?:/[\w.\-]+){2,}")
+_SECRET_RE = re.compile(r"(?:sk-|Bearer\s+|token[=:]\s*)[A-Za-z0-9_\-]{6,}", re.IGNORECASE)
+
+
+def _redact_error_summary(text: str | None) -> str | None:
+    if not text:
+        return text
+    cleaned = _EMAIL_RE.sub("[redacted-email]", str(text))
+    cleaned = _PATH_RE.sub("[redacted-path]", cleaned)
+    cleaned = _SECRET_RE.sub("[redacted-secret]", cleaned)
+    return cleaned[:160]

@@ -75,6 +75,8 @@ class AutomationTemplate:
     max_tool_calls: int = 12
     output_location: str = "artifacts"
     requires_confirmation: bool = False
+    operation_type: str = "read"  # read | write
+    expects_artifact: bool = False
     version: int = 1
 
     def to_dict(self) -> dict[str, Any]:
@@ -83,6 +85,9 @@ class AutomationTemplate:
     @classmethod
     def from_dict(cls, raw: dict[str, Any] | None) -> "AutomationTemplate":
         data = raw or {}
+        op_type = str(data.get("operation_type") or "read").strip().lower()
+        if op_type not in {"read", "write"}:
+            op_type = "read"
         return cls(
             template_id=str(data.get("template_id") or "custom"),
             name=str(data.get("name") or "通用自动化模板"),
@@ -94,6 +99,8 @@ class AutomationTemplate:
             max_tool_calls=int(data.get("max_tool_calls", 12)),
             output_location=str(data.get("output_location") or "artifacts"),
             requires_confirmation=bool(data.get("requires_confirmation", False)),
+            operation_type=op_type,
+            expects_artifact=bool(data.get("expects_artifact", False)),
             version=int(data.get("version", 1)),
         )
 
@@ -108,13 +115,15 @@ class AutomationDelivery:
     trigger_source: str  # schedule | catchup | manual | event
     scheduled_for_utc: str | None
     task_id: str | None = None
-    status: str = "queued"  # queued | running | completed | waiting_confirmation | failed | denied
+    confirmation_id: str | None = None
+    status: str = "queued"  # queued | running | completed | waiting_confirmation | needs_verification | failed | denied
     summary: str = ""
     error_message: str | None = None
     artifact_id: str | None = None
     result_fingerprint: str | None = None
     diff_summary: str | None = None
     notified: bool = False
+    result_verification: str = "verified"  # verified | unverified_legacy | not_applicable
     created_at: str = field(default_factory=utc_now_iso)
     finished_at: str | None = None
 
@@ -123,7 +132,13 @@ class AutomationDelivery:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "AutomationDelivery":
-        return cls(**raw)
+        data = dict(raw)
+        if "result_verification" not in data:
+            # 历史模拟结果不删除，统一标记为“历史结果未核实”避免计入已核实完成率（R01）
+            data["result_verification"] = (
+                "unverified_legacy" if data.get("status") == "completed" else "not_applicable"
+            )
+        return cls(**data)
 
 
 @dataclass
@@ -213,6 +228,8 @@ class AutomationNotification:
     current_artifact_id: str | None = None
     previous_artifact_id: str | None = None
     read: bool = False
+    result_verification: str = "verified"  # verified | unverified_legacy | not_applicable
+    result_verification_label: str | None = None
     created_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> dict[str, Any]:
@@ -220,4 +237,10 @@ class AutomationNotification:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "AutomationNotification":
-        return cls(**raw)
+        data = dict(raw)
+        if "result_verification" not in data:
+            is_legacy_completed = data.get("status") == "completed"
+            data["result_verification"] = "unverified_legacy" if is_legacy_completed else "not_applicable"
+            if is_legacy_completed and not data.get("result_verification_label"):
+                data["result_verification_label"] = "历史结果未核实"
+        return cls(**data)

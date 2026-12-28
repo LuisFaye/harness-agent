@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { SkillSummary } from "@/lib/api/management-schemas";
 
-import { compactCapabilityText, compatibilityLabel } from "./capability-format";
+import { compactCapabilityText, compatibilityLabel, sourceTypeLabel } from "./capability-format";
 
 const PAGE_SIZE = 6;
 
@@ -154,7 +154,7 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
             value={source}
           >
             <option value="all">全部来源</option>
-            {sources.map((item) => <option key={item} value={item}>{item}</option>)}
+            {sources.map((item) => <option key={item} value={item}>{sourceTypeLabel(item)}</option>)}
           </select>
         </label>
       </div>
@@ -203,7 +203,7 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
                 {compactCapabilityText(item.description || "暂无说明", 130)}
               </p>
               <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border/60 pt-3.5 text-xs text-muted-foreground">
-                <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">{item.source}</span>
+                <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">{sourceTypeLabel(item.source)}</span>
                 <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">
                   {compatibilityLabel(item.compatibility.status)}
                 </span>

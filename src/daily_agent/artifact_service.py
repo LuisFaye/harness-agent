@@ -142,6 +142,7 @@ class ArtifactService:
         self.records_dir = self.root / "records"
         # 目录在首次写入时创建，避免只读探针或单元测试产生副作用。
         self._lock = threading.RLock()
+        self.project_access_checker = None
 
     # ------------------------------------------------------------ 公开操作
 
@@ -230,6 +231,7 @@ class ArtifactService:
         self,
         *,
         path: str,
+        project_id: str | None = None,
         filename: str | None = None,
         summary: str | None = None,
         retained: bool = False,
@@ -345,6 +347,7 @@ class ArtifactService:
                 sha256=digest.hexdigest(),
                 summary=clean_summary,
                 source_kind="workspace_snapshot",
+                project_id=project_id,
                 source_path=relative.as_posix(),
                 created_at=_now_iso(),
                 retained=bool(retained),
@@ -395,6 +398,14 @@ class ArtifactService:
                 changed += 1
         return changed
 
+    def _visible(self, record, user_id):
+        if record is None or record.user_id != _owner_text(user_id):
+            return False
+        if record.project_id is None:
+            return True
+        return bool(record.project_id and self.project_access_checker
+                    and self.project_access_checker(user_id, record.project_id))
+
     def list_records(
         self,
         *,
@@ -421,7 +432,7 @@ class ArtifactService:
                 record = self._read_record_path(record_path)
                 if record is None:
                     continue
-                if record.user_id != _owner_text(user_id):
+                if not self._visible(record, user_id):
                     continue
                 if session_id is not None and record.session_id != _owner_text(session_id):
                     continue
@@ -445,7 +456,7 @@ class ArtifactService:
         with self._lock:
             self._lazy_cleanup()
             record = self._read_record_path(self._record_path(artifact_id))
-            if record is None or record.user_id != _owner_text(user_id):
+            if not self._visible(record, user_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
             if session_id is not None and record.session_id != _owner_text(session_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
@@ -496,7 +507,7 @@ class ArtifactService:
         with self._lock:
             self._lazy_cleanup()
             record = self._read_record_path(self._record_path(artifact_id))
-            if record is None or record.user_id != _owner_text(user_id):
+            if not self._visible(record, user_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
             if session_id is not None and record.session_id != _owner_text(session_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
@@ -519,6 +530,7 @@ class ArtifactService:
                 retained=bool(retained),
                 expires_at=None if retained else _expires_at_iso(),
                 storage_path=record.storage_path,
+                project_id=record.project_id, validation=record.validation,
             )
             try:
                 self._write_record(updated)
@@ -544,7 +556,7 @@ class ArtifactService:
         with self._lock:
             self._lazy_cleanup()
             record = self._read_record_path(self._record_path(artifact_id))
-            if record is None or record.user_id != _owner_text(user_id):
+            if not self._visible(record, user_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
             if session_id is not None and record.session_id != _owner_text(session_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
@@ -847,6 +859,7 @@ class ArtifactService:
             retained=retained,
             expires_at=expires_at,
             storage_path=str(expected),
+            project_id=payload.get("project_id"),
             validation=validation,
         )
 

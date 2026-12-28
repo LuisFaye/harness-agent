@@ -24,7 +24,7 @@ describe("NDJSON v2 契约", () => {
   });
 
   it("前端事件类型与当前后端公开类型数量一致", () => {
-    expect(STREAM_EVENT_TYPES).toHaveLength(13);
+    expect(STREAM_EVENT_TYPES).toHaveLength(14);
   });
 
   it("拒绝错误协议版本、未知类型和不完整关键 payload", () => {

@@ -101,6 +101,10 @@ describe("AutomationHubPanel (Phase 3 Liquid Glass UI)", () => {
 
     // 1) 渲染已有计划并触发自然语言预览
     expect(await screen.findByText("每周月报对比")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "上传后对比月报" }));
+    expect(screen.getByLabelText("自然语言自动化需求")).toHaveValue("上传文件完成时自动触发两期月报差额对比，生成 Excel");
+    expect(screen.getByLabelText("A 期工作簿")).toBeInTheDocument();
+    expect(screen.getByLabelText("B 期工作簿")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("自然语言自动化需求"), {
       target: { value: "每周五 18 点对比两份月报" },
     });

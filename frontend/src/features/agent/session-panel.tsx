@@ -105,9 +105,9 @@ export function SessionPanel({
           </Button>
         ) : null}
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex min-w-0 items-center gap-1.5 truncate pl-2 text-xs font-semibold tracking-tight text-muted-foreground">
+          <h2 className="flex min-w-0 items-center gap-1.5 truncate pl-2 text-[11.5px] font-semibold tracking-tight text-muted-foreground">
             <span>最近对话</span>
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-sidebar-accent/85 px-1.5 py-0.5 text-[11px] font-semibold text-sidebar-accent-foreground tabular-nums">
+            <span className="inline-flex min-w-4.5 items-center justify-center rounded-full border border-border/70 bg-background/70 px-1.5 py-0.2 text-[10.5px] font-medium text-muted-foreground tabular-nums">
               {totalSessions}
             </span>
           </h2>
@@ -185,7 +185,7 @@ export function SessionPanel({
             <input
               aria-label="搜索会话"
               autoFocus
-              className="min-h-9.5 w-full rounded-xl border border-sidebar-border bg-card/90 pr-3 pl-8.5 text-xs text-foreground shadow-2xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-ring focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring/25"
+              className="min-h-9 w-full rounded-xl border border-border bg-white/85 pr-3 pl-8.5 text-xs text-foreground shadow-2xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-primary/45 focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-ring/25 dark:bg-slate-900/75 dark:focus-visible:bg-slate-900"
               id={searchId}
               onChange={(event) => setSearchInput(event.target.value)}
               placeholder="搜索标题或内容…"

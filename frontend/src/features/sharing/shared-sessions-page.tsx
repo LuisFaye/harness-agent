@@ -1,12 +1,17 @@
 import { PageHeader } from "@/components/layout/page-header";
-import { ArrowLeft, Copy, Download, LoaderCircle, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Copy, LoaderCircle, MessagesSquare } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
-import { apiUrl } from "@/lib/api/client";
+import { ArtifactCard } from "@/features/artifacts/artifact-card";
 
 import { copyReceivedShare, getReceivedShare, listReceivedShares } from "./sharing-api";
+
+const MessageResponse = lazy(async () => ({
+  default: (await import("@/components/ai-elements/message-response")).MessageResponse,
+}));
 
 export function SharedSessionsPage() {
   const { shareId = "" } = useParams();
@@ -38,18 +43,24 @@ export function SharedSessionsPage() {
           {share.messages.map((message) => (
             <article className={message.role === "user" ? "ml-auto max-w-[85%] rounded-2xl border border-primary/15 bg-primary-soft px-4 py-3 text-foreground shadow-2xs" : "max-w-[92%] rounded-2xl border border-border/85 bg-card px-4 py-3 shadow-2xs"} key={message.id}>
               <p className="mb-1 text-[11px] font-medium text-muted-foreground">{message.role === "user" ? "原用户" : message.role === "assistant" ? "Harness Agent" : "系统"}</p>
-              <p className="whitespace-pre-wrap text-sm leading-6">{message.content}</p>
+              {message.role === "assistant" ? (
+                <Suspense fallback={<p className="whitespace-pre-wrap text-sm leading-6">{message.content}</p>}>
+                  <MessageResponse>{message.content}</MessageResponse>
+                </Suspense>
+              ) : (
+                <p className="whitespace-pre-wrap text-sm leading-6">{message.content}</p>
+              )}
             </article>
           ))}
         </div>
         {artifacts.length ? (
           <div className="rounded-2xl border border-border/85 bg-card p-4.5 shadow-2xs">
-            <h2 className="font-semibold tracking-tight">共享产物</h2>
-            <div className="mt-3 space-y-2">{artifacts.map((artifact) => (
-              <a className="flex items-center justify-between rounded-xl border border-border/75 bg-background/60 px-3.5 py-2.5 text-sm transition-colors hover:border-primary/30 hover:bg-muted/60" href={apiUrl(artifact.download_url)} key={artifact.artifact_id}>
-                <span className="truncate font-medium">{artifact.filename}</span><Download className="size-4 text-muted-foreground" />
-              </a>
-            ))}</div>
+            <h2 className="font-semibold tracking-tight">共享产物 ({artifacts.length})</h2>
+            <ul className="artifact-grid mt-3 grid gap-2.5">
+              {artifacts.map((artifact) => (
+                <ArtifactCard artifact={artifact} key={artifact.artifact_id} />
+              ))}
+            </ul>
           </div>
         ) : null}
       </section>

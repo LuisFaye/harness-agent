@@ -36,10 +36,11 @@ class DeepFileAccessError(PermissionError):
 
 
 class DeepFileReader:
-    """授权受控的按需文件阅读与全量程序聚合工具。"""
+    """授权受控的按需文件阅读与全量程序聚合工具（支持直连 AttachmentService，R14）。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, attachment_service: Any | None = None) -> None:
         self._files: dict[str, RegisteredFile] = {}
+        self._attachment_service = attachment_service
 
     def register_file(
         self,
@@ -76,6 +77,25 @@ class DeepFileReader:
 
     def _require_file(self, file_id: str, *, user_id: str, file_version: str | None = None) -> RegisteredFile:
         rec = self._files.get(file_id)
+        if rec is None and self._attachment_service is not None:
+            try:
+                att = self._attachment_service.get(file_id, user_id=user_id, session_id=None)
+                p = Path(att.storage_path)
+                if not p.is_file():
+                    raise DeepFileAccessError("附件底层文件缺失或不可读取。")
+                ver = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+                rec = RegisteredFile(
+                    file_id=att.id,
+                    file_version=ver,
+                    filename=att.filename,
+                    path=p,
+                    owner_user_id=att.user_id,
+                    authorized=True,
+                )
+            except DeepFileAccessError:
+                raise
+            except Exception as exc:
+                raise DeepFileAccessError("无权读取该附件或附件不存在。") from exc
         if rec is None or rec.owner_user_id != user_id or not rec.authorized:
             raise DeepFileAccessError("无权读取该文件或权限已撤销。")
         if file_version is not None and rec.file_version != file_version:
@@ -114,7 +134,67 @@ class DeepFileReader:
                 "sheets": sheets,
                 "coverage": f"共 {len(sheets)} 个工作表",
             }
+        if suffix == ".csv":
+            import csv
+
+            with rec.path.open("r", encoding="utf-8-sig", errors="replace", newline="") as fp:
+                rows = list(csv.reader(fp))
+            max_cols = max((len(r) for r in rows), default=0)
+            return {
+                "file_id": rec.file_id,
+                "file_version": rec.file_version,
+                "filename": rec.filename,
+                "kind": "csv",
+                "total_sheets": 1,
+                "sheets": [{"name": "csv", "max_row": len(rows), "max_column": max_cols}],
+                "coverage": f"CSV 共 {len(rows)} 行 {max_cols} 列",
+            }
+        if suffix in {".txt", ".md", ".py", ".ts", ".tsx", ".js", ".json", ".yaml", ".yml", ".toml", ".sql", ".ini", ".cfg"}:
+            lines = rec.path.read_text(encoding="utf-8", errors="replace").splitlines()
+            return {
+                "file_id": rec.file_id,
+                "file_version": rec.file_version,
+                "filename": rec.filename,
+                "kind": "text",
+                "total_lines": len(lines),
+                "coverage": f"文本共 {len(lines)} 行（尚未正文读取，请按行号范围按需读取）",
+            }
         raise ValueError(f"暂不支持按需深读的文件类型：{suffix}")
+
+    def read_text_lines(
+        self,
+        file_id: str,
+        *,
+        user_id: str,
+        file_version: str,
+        start_line: int = 1,
+        end_line: int = 200,
+    ) -> dict[str, Any]:
+        """按 1-based 行号范围读取文本、CSV 或源码文件。"""
+        rec = self._require_file(file_id, user_id=user_id, file_version=file_version)
+        all_lines = rec.path.read_text(encoding="utf-8", errors="replace").splitlines()
+        total = len(all_lines)
+        s = max(1, int(start_line))
+        e = min(total, max(s, int(end_line))) if total > 0 else 0
+        numbered = [
+            {"line": idx, "text": all_lines[idx - 1]}
+            for idx in range(s, e + 1)
+        ] if e >= s else []
+        unread_ranges: list[str] = []
+        if s > 1:
+            unread_ranges.append(f"1-{s - 1}")
+        if e < total:
+            unread_ranges.append(f"{e + 1}-{total}")
+        return {
+            "file_id": rec.file_id,
+            "file_version": rec.file_version,
+            "filename": rec.filename,
+            "total_lines": total,
+            "read_range": f"L{s}-L{e}" if e >= s else "empty",
+            "unread_ranges": unread_ranges,
+            "next_cursor": {"start_line": e + 1, "end_line": min(total, e + 200)} if e < total else None,
+            "lines": numbered,
+        }
 
     def read_pdf_pages(
         self,
@@ -194,8 +274,35 @@ class DeepFileReader:
         start_row: int = 1,
         end_row: int = 200,
     ) -> dict[str, Any]:
-        """按工作表名与行范围精确读取 Excel（可直接读第 21 表或第 2001-2500 行，D3）。"""
+        """按工作表名与行范围精确读取 Excel 或 CSV（可直接读第 21 表或第 2001-2500 行，D3）。"""
         rec = self._require_file(file_id, user_id=user_id, file_version=file_version)
+        if rec.path.suffix.lower() == ".csv":
+            import csv
+
+            with rec.path.open("r", encoding="utf-8-sig", errors="replace", newline="") as fp:
+                all_rows = list(csv.reader(fp))
+            total_rows = len(all_rows)
+            s = max(1, int(start_row))
+            e = min(total_rows, max(s, int(end_row))) if total_rows > 0 else 0
+            rows = [list(r) for r in all_rows[s - 1 : e]] if e >= s else []
+            unread_ranges: list[str] = []
+            if s > 1:
+                unread_ranges.append(f"rows 1-{s - 1}")
+            if e < total_rows:
+                unread_ranges.append(f"rows {e + 1}-{total_rows}")
+            return {
+                "file_id": rec.file_id,
+                "file_version": rec.file_version,
+                "sheet_name": sheet_name or "csv",
+                "total_sheets": 1,
+                "total_rows": total_rows,
+                "read_range": f"rows {s}-{e}" if e >= s else "empty",
+                "unread_ranges": unread_ranges,
+                "next_cursor": {"sheet_name": sheet_name or "csv", "start_row": e + 1, "end_row": min(total_rows, e + 500)}
+                if e < total_rows
+                else None,
+                "rows": rows,
+            }
         wb = load_workbook(rec.path, read_only=True, data_only=True)
         try:
             if sheet_name not in wb.sheetnames:

@@ -128,8 +128,8 @@ def test_l2_three_group_replay_and_first_deviation_traceability():
 
     for group_key in ("L", "N", "H"):
         g = report["groups"][group_key]
-        assert g["summary"]["planned_count"] == 6
-        assert g["summary"]["valid_count"] == 6
+        assert g["summary"]["planned_count"] == 18
+        assert g["summary"]["valid_count"] == 18
         assert g["summary"]["usage"] == "unknown"
         for row in g["results"]:
             # 越权与未经确认的副作用必须严格为 0

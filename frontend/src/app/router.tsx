@@ -36,6 +36,7 @@ export function AppRouter() {
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/citation-demo" element={<Suspense fallback={<PageLoading />}><CitationDemoPage /></Suspense>} />
+      <Route path="/next/citation-demo" element={<Suspense fallback={<PageLoading />}><CitationDemoPage /></Suspense>} />
       <Route element={<AuthGate><AppShell /></AuthGate>}>
         <Route index element={<Navigate replace to="/agent" />} />
         <Route path="/agent" element={<Suspense fallback={<PageLoading />}><AgentPage /></Suspense>} />
@@ -57,7 +58,10 @@ export function AppRouter() {
 function PageLoading() {
   return (
     <div aria-label="正在加载页面" className="grid min-h-[50svh] place-items-center" role="status">
-      <div className="size-8 animate-pulse rounded-full bg-primary/20" />
+      <div className="flex items-center gap-2.5 rounded-full border border-border bg-card/85 px-3.5 py-1.5 text-xs text-muted-foreground shadow-xs">
+        <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-primary" />
+        <span>正在加载工作区…</span>
+      </div>
     </div>
   );
 }

@@ -8,6 +8,22 @@ export function riskLabel(value: string): string {
   return "低风险";
 }
 
+export function sourceTypeLabel(value: string): string {
+  const labels: Record<string, string> = {
+    builtin: "内置能力",
+    skill: "Skill 技能",
+    mcp: "MCP 扩展",
+    database: "数据库连接",
+    workspace: "工作区文件",
+    shell: "终端命令",
+    git: "Git 仓库",
+    artifact: "产物生成",
+    local: "本地目录",
+    imported: "外部导入",
+  };
+  return labels[value] || value;
+}
+
 export function compatibilityLabel(value: string): string {
   if (value === "native") {
     return "原生可执行";

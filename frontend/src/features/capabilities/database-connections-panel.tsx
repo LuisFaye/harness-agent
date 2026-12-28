@@ -2,6 +2,7 @@ import { Database, Pencil, PlugZap, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/features/management/confirm-dialog";
 import type {
   DatabaseConnectionWritePayload,
 } from "@/lib/api/management";
@@ -25,6 +26,7 @@ export function DatabaseConnectionsPanel({
   onDelete,
 }: DatabaseConnectionsPanelProps) {
   const [editing, setEditing] = useState<DatabaseConnection | null | "new">(null);
+  const [deleteTarget, setDeleteTarget] = useState<DatabaseConnection | null>(null);
 
   return (
     <div className="space-y-4">
@@ -85,12 +87,27 @@ export function DatabaseConnectionsPanel({
               <div className="mt-4 flex flex-wrap gap-2 border-t border-border/50 pt-3">
                 <Button disabled={busy} onClick={() => onTest(item)} size="sm" variant="outline"><PlugZap aria-hidden="true" />测试连接</Button>
                 {!item.imported ? <Button disabled={busy} onClick={() => setEditing(item)} size="sm" variant="ghost"><Pencil aria-hidden="true" />编辑</Button> : null}
-                <Button disabled={busy} onClick={() => onDelete(item)} size="sm" variant="ghost"><Trash2 aria-hidden="true" />删除</Button>
+                <Button className="text-destructive hover:text-destructive" disabled={busy} onClick={() => setDeleteTarget(item)} size="sm" variant="ghost"><Trash2 aria-hidden="true" />删除</Button>
               </div>
             </article>
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        confirmLabel="删除连接"
+        description={`删除后会移除数据库连接 ${deleteTarget?.name || ""} 及关联凭据，后续会话将无法再调用该数据库。`}
+        onConfirm={() => {
+          if (deleteTarget) {
+            onDelete(deleteTarget);
+            setDeleteTarget(null);
+          }
+        }}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        open={Boolean(deleteTarget)}
+        pending={busy}
+        title="确认删除数据库连接？"
+      />
     </div>
   );
 }

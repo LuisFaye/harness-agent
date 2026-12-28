@@ -102,9 +102,9 @@ export function ContextUsageDialog({
       />
       <PopoverContent
         align="start"
-        className="w-72 rounded-2xl border border-white/85 bg-white/90 p-3.5 shadow-xl shadow-sky-500/10 backdrop-blur-xl dark:border-slate-700/60 dark:bg-slate-900/92"
+        className="liquid-glass w-72 rounded-2xl p-3.5"
         side="top"
-        sideOffset={6}
+        sideOffset={8}
       >
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">

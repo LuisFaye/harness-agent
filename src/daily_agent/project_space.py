@@ -139,6 +139,7 @@ class ProjectSpace:
     rules: list[str] = field(default_factory=list)
     allowed_tools: list[str] = field(default_factory=list)
     session_ids: list[str] = field(default_factory=list)
+    session_owners: dict[str, str] = field(default_factory=dict)
     documents: list[ProjectDocument] = field(default_factory=list)
     experience_memories: list[ExperienceMemoryCandidate] = field(default_factory=list)
     created_at: str = field(default_factory=_utc_now_iso)
@@ -159,6 +160,7 @@ class ProjectSpace:
             "rules": list(self.rules),
             "allowed_tools": list(self.allowed_tools),
             "session_ids": list(self.session_ids),
+            "session_owners": dict(self.session_owners),
             "documents": [d.to_dict() for d in self.documents],
             "experience_memories": [m.to_dict() for m in self.experience_memories],
             "created_at": self.created_at,
@@ -178,6 +180,7 @@ class ProjectSpace:
             rules=list(raw.get("rules") or []),
             allowed_tools=list(raw.get("allowed_tools") or []),
             session_ids=list(raw.get("session_ids") or []),
+            session_owners=dict(raw.get("session_owners") or {}),
             documents=[ProjectDocument.from_dict(d) for d in (raw.get("documents") or [])],
             experience_memories=[ExperienceMemoryCandidate.from_dict(m) for m in (raw.get("experience_memories") or [])],
             created_at=str(raw.get("created_at") or _utc_now_iso()),
@@ -264,10 +267,18 @@ class ProjectSpaceStore:
             items.sort(key=lambda x: x.updated_at, reverse=True)
             return items
 
+    def require_session_access(self, session_id: str, *, user_id: str) -> None:
+        """已绑定的会话在成员被移除后不可静默降级为未归类会话。"""
+        with self._locked():
+            for path in self.projects_dir.glob("*.json"):
+                project = self._read_project_path(path)
+                if project and project.session_owners.get(session_id) == user_id and not project.has_member(user_id):
+                    raise ProjectAccessDeniedError("会话所在项目的访问权限已失效。")
+
     def get_session_project_id(self, session_id: str, *, user_id: str) -> str:
         """历史会话默认保留在“未归类”（不自动猜项目，4.1.1）。"""
         for proj in self.list_projects(user_id=user_id):
-            if session_id in proj.session_ids:
+            if session_id in proj.session_ids and proj.session_owners.get(session_id, user_id) == user_id:
                 return proj.project_id
         return UNCATEGORIZED_PROJECT_ID
 
@@ -294,13 +305,21 @@ class ProjectSpaceStore:
                 raise ProjectNotFoundError("目标项目不存在。")
             if not target.has_member(user_id):
                 raise ProjectAccessDeniedError("无权将会话迁移至该项目。")
+            if target.session_owners.get(session_id, user_id) != user_id:
+                raise ProjectAccessDeniedError("项目中已有其他成员的同名会话。")
             # 从旧项目移出
             for p in self.projects_dir.glob("*.json"):
                 proj = self._read_project_path(p)
                 if proj is not None and proj.project_id != target_project_id and session_id in proj.session_ids:
+                    if proj.session_owners.get(session_id, user_id) != user_id:
+                        continue
+                    if not proj.has_member(user_id):
+                        raise ProjectAccessDeniedError("原项目访问权限已失效。")
+                    proj.session_owners.pop(session_id, None)
                     proj.session_ids = [sid for sid in proj.session_ids if sid != session_id]
                     proj.updated_at = _utc_now_iso()
                     self._write_project(proj)
+            target.session_owners[session_id] = user_id
             if session_id not in target.session_ids:
                 target.session_ids.append(session_id)
             target.updated_at = _utc_now_iso()

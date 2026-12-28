@@ -71,13 +71,27 @@ class ControlledParallelOrchestrator:
         *,
         output_root: Path,
         max_concurrency: int = 2,
-        enable_parallel: bool = True,
+        enable_parallel: bool = False,
         max_branch_retries: int = 1,
     ) -> None:
         self.output_root = output_root.resolve()
         self.max_concurrency = max(1, min(2, int(max_concurrency)))
         self.enable_parallel = bool(enable_parallel)
         self.max_branch_retries = max(0, int(max_branch_retries))
+
+    def capability_status(self) -> dict[str, Any]:
+        """如实报告多 Agent 并行开关与试点门槛状态（R19：默认 single_agent）。"""
+        return {
+            "default_mode": "single_agent",
+            "parallel_enabled": self.enable_parallel,
+            "max_concurrency": self.max_concurrency if self.enable_parallel else 1,
+            "live_pilot_verified": False,
+            "reason": (
+                "仅限只读可独立验收子任务受控试点（生产默认仍建议关闭直至通过 R18 真实试点）"
+                if self.enable_parallel
+                else "默认单 Agent 模式；未通过 R18 真实试点与真实隔离环境验收前保持关闭"
+            ),
+        }
 
     def execute_parent_task(
         self,

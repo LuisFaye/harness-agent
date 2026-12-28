@@ -40,7 +40,7 @@ export function WorkingStatusBar({ projection }: WorkingStatusBarProps) {
   return (
     <section
       aria-live="polite"
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/70 bg-white/68 px-4 py-2 text-xs shadow-2xs backdrop-blur-xl transition-colors dark:border-slate-700/50 dark:bg-slate-900/62"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/75 bg-muted/25 px-4 py-2 text-xs backdrop-blur-md transition-colors"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <span
@@ -68,13 +68,13 @@ export function WorkingStatusBar({ projection }: WorkingStatusBarProps) {
 
       <div className="flex shrink-0 items-center gap-2">
         {budget?.tool_calls !== undefined ? (
-          <span className="inline-flex items-center rounded-xl border border-white/80 bg-white/75 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground shadow-2xs dark:border-slate-700/50 dark:bg-slate-800/70">
+          <span className="inline-flex items-center rounded-lg border border-border bg-card/90 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground shadow-2xs">
             工具调用 {budget.tool_calls} 次
             {budget.tool_call_limit === undefined ? null : ` · 上限 ${budget.tool_call_limit} 次`}
           </span>
         ) : null}
         {budget?.elapsed_seconds !== undefined ? (
-          <span className="inline-flex items-center rounded-xl border border-white/80 bg-white/75 px-2 py-0.5 font-mono text-[11px] text-muted-foreground shadow-2xs dark:border-slate-700/50 dark:bg-slate-800/70">
+          <span className="inline-flex items-center rounded-lg border border-border bg-card/90 px-2 py-0.5 font-mono text-[11px] text-muted-foreground shadow-2xs">
             {budget.elapsed_seconds}s
           </span>
         ) : null}

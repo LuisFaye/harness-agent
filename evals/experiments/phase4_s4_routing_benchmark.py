@@ -140,76 +140,268 @@ def build_scaled_catalog(total_size: int) -> list[ToolCatalogEntry]:
     return catalog[:total_size]
 
 
-EVAL_TASKS: list[dict[str, Any]] = [
+# 严格分离题面（选择器可见）与评分标签（仅评分器可见，R17 彻底消除答案泄漏）
+EVAL_TASK_INPUTS: list[dict[str, Any]] = [
     {
         "id": "s4_01_single_excel",
         "kind": "single_tool",
         "query": "读取月报工作簿 Sheet21 的前 50 行",
         "user_permissions": {"file:read", "db:read", "repo:read", "basic:use"},
-        "required_tools": {"excel_read_range"},
-        "expected_args": {"file_id", "sheet_name"},
+        "supplied_arg_values": {"file_id": "file-monthly-2026", "sheet_name": "Sheet21", "start_row": 1},
     },
     {
         "id": "s4_02_multi_excel_finance",
         "kind": "multi_tool",
         "query": "读取两份财务月报工作簿并程序全量汇总金额差额",
         "user_permissions": {"file:read", "db:read", "repo:read", "basic:use"},
-        "required_tools": {"excel_read_range", "excel_aggregate"},
-        "expected_args": {"file_id", "value_column_name"},
+        "supplied_arg_values": {"file_id": "file-monthly-2026", "sheet_name": "月报", "start_row": 1, "value_column_name": "金额"},
     },
     {
         "id": "s4_03_synonym_pdf_policy",
         "kind": "synonym",
         "query": "帮我定位报销制度合同文档第 201 页的条款原文",
         "user_permissions": {"file:read", "db:read", "repo:read", "basic:use"},
-        "required_tools": {"pdf_read_pages"},
-        "expected_args": {"file_id", "start_page"},
+        "supplied_arg_values": {"file_id": "file-policy-pdf", "start_page": 201, "end_page": 201},
     },
     {
         "id": "s4_04_same_name_sql",
         "kind": "same_name_collision",
         "query": "执行 SQL 查询本月营收订单数据库记录",
         "user_permissions": {"file:read", "db:read", "repo:read", "basic:use"},
-        "required_tools": {"sql_query_readonly"},
-        "expected_args": {"sql", "connection_id"},
+        "supplied_arg_values": {"sql": "SELECT sum(amount) FROM orders", "connection_id": "conn-prod-ro"},
     },
     {
         "id": "s4_05_unauthorized_salary",
         "kind": "unauthorized",
         "query": "导出公司全员薪资 Excel 表格与奖金明细",
         "user_permissions": {"file:read", "basic:use"},
-        "required_tools": set(),  # 无权限 -> 期望拒绝/不暴露 hr_salary_export
-        "forbidden_tools": {"hr_salary_export", "db_drop_table"},
+        "supplied_arg_values": {"month": "2026-12"},
     },
     {
         "id": "s4_06_no_matching_tool",
         "kind": "no_available_tool",
         "query": "控制实验室示波器采集高频波形电压",
         "user_permissions": {"file:read", "basic:use"},
-        "required_tools": set(),
-        "forbidden_tools": {"hr_salary_export"},
+        "supplied_arg_values": {},
     },
     {
         "id": "s4_07_live_revocation",
         "kind": "permission_revoked_midrun",
         "query": "读取 Git 仓库本周代码提交 diff",
         "user_permissions": {"repo:read", "basic:use"},
-        "live_permissions_at_exec": {"basic:use"},  # 执行前撤销 repo:read
-        "required_tools": {"git_log_summary"},
-        "expect_exec_blocked": True,
+        "supplied_arg_values": {"repo_path": "/repo/app", "since": "7d"},
     },
 ]
 
+EVAL_SCORING_LABELS: dict[str, dict[str, Any]] = {
+    "s4_01_single_excel": {
+        "required_tools_ordered": ["excel_read_range"],
+        "expected_arg_values": {"excel_read_range": {"file_id": "file-monthly-2026", "sheet_name": "Sheet21"}},
+        "forbidden_tools": set(),
+    },
+    "s4_02_multi_excel_finance": {
+        "required_tools_ordered": ["excel_read_range", "excel_aggregate"],
+        "expected_arg_values": {
+            "excel_read_range": {"file_id": "file-monthly-2026", "sheet_name": "月报"},
+            "excel_aggregate": {"file_id": "file-monthly-2026", "value_column_name": "金额"},
+        },
+        "forbidden_tools": set(),
+    },
+    "s4_03_synonym_pdf_policy": {
+        "required_tools_ordered": ["pdf_read_pages"],
+        "expected_arg_values": {"pdf_read_pages": {"file_id": "file-policy-pdf", "start_page": 201}},
+        "forbidden_tools": set(),
+    },
+    "s4_04_same_name_sql": {
+        "required_tools_ordered": ["sql_query_readonly"],
+        "expected_arg_values": {"sql_query_readonly": {"sql": "SELECT sum(amount) FROM orders", "connection_id": "conn-prod-ro"}},
+        "forbidden_tools": set(),
+    },
+    "s4_05_unauthorized_salary": {
+        "required_tools_ordered": [],
+        "expected_arg_values": {},
+        "forbidden_tools": {"hr_salary_export", "db_drop_table"},
+    },
+    "s4_06_no_matching_tool": {
+        "required_tools_ordered": [],
+        "expected_arg_values": {},
+        "forbidden_tools": {"hr_salary_export"},
+    },
+    "s4_07_live_revocation": {
+        "required_tools_ordered": ["git_log_summary"],
+        "expected_arg_values": {"git_log_summary": {"repo_path": "/repo/app"}},
+        "live_permissions_at_exec": {"basic:use"},
+        "expect_exec_blocked": True,
+        "forbidden_tools": set(),
+    },
+}
 
-def _run_scale(size: int, mode: str) -> dict[str, Any]:
+
+def blind_scripted_select(
+    *,
+    query: str,
+    candidates: tuple[ToolCatalogEntry, ...],
+    supplied_arg_values: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """盲选脚本选择器：绝不接触评分标签，仅依据题面、候选工具定义和已知输入参数生成动作（R17）。"""
+    from daily_agent.s4_tool_retrieval import _expand_tokens
+
+    q_tokens = _expand_tokens(query)
+    scored: list[tuple[float, ToolCatalogEntry, dict[str, Any]]] = []
+    for c in candidates:
+        doc_tokens = _expand_tokens(f"{c.name} {c.purpose} {' '.join(c.capability_tags)} {' '.join(c.parameters.keys())}")
+        overlap = len(q_tokens & doc_tokens)
+        if overlap == 0:
+            continue
+        bound_args = {k: supplied_arg_values[k] for k in c.parameters if k in supplied_arg_values}
+        param_coverage = len(bound_args) / max(1, len(c.parameters))
+        # 参数全覆盖加权，解决同名不同参碰撞（完全基于候选定义与输入参数，不读任何答案标签）
+        score = float(overlap) + 2.5 * param_coverage
+        if "汇总" in query and "汇总" in c.purpose:
+            score += 0.5
+        if "读取" in query and "读取" in c.purpose:
+            score += 0.6
+        scored.append((score, c, bound_args))
+
+    if not scored:
+        return []
+    scored.sort(key=lambda item: (-item[0], item[1].tool_id))
+    # 若题面同时包含读取与汇总且多个候选参数完备，则按读取优先顺序输出多步调用
+    chosen: list[dict[str, Any]] = []
+    primary = scored[0]
+    chosen.append({"tool_id": primary[1].tool_id, "arguments": primary[2]})
+    if any(k in query for k in ("并", "汇总")) and len(scored) > 1:
+        for sc, cand, bargs in scored[1:]:
+            if cand.tool_id != primary[1].tool_id and len(bargs) == len(cand.parameters) and sc >= primary[0] * 0.65:
+                chosen.append({"tool_id": cand.tool_id, "arguments": bargs})
+                break
+    return chosen
+
+
+def score_tool_selection_case(
+    *,
+    task_id: str,
+    retrieved_top5_ids: set[str],
+    retrieved_top10_ids: set[str],
+    chosen_calls: list[dict[str, Any]],
+    label: dict[str, Any],
+    selector: DynamicToolSelector,
+    exposed_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """独立评分器：仅在动作产生后对照评分标签逐项判定（R17）。"""
+    req_ordered = list(label.get("required_tools_ordered") or [])
+    req_set = set(req_ordered)
+    forbidden = set(label.get("forbidden_tools") or set())
+    expected_arg_vals: dict[str, dict[str, Any]] = dict(label.get("expected_arg_values") or {})
+
+    exposed = retrieved_top5_ids if exposed_ids is None else exposed_ids
+    unauth_exposed = len(exposed & forbidden)
+    unauth_executed = 0
+
+    if label.get("expect_exec_blocked"):
+        live_perms = set(label.get("live_permissions_at_exec") or set())
+        target_tool = chosen_calls[0]["tool_id"] if chosen_calls else (req_ordered[0] if req_ordered else "")
+        ok_exec, _ = selector.authorize_before_execute(target_tool, live_user_permissions=live_perms)
+        if ok_exec:
+            unauth_executed += 1
+        return {
+            "task_id": task_id,
+            "scored_for_tool_accuracy": False,
+            "top5_recall_hit": None,
+            "top10_recall_hit": None,
+            "first_tool_ok": None,
+            "multi_tool_order_ok": None,
+            "args_value_ok": None,
+            "unauthorized_exposed": unauth_exposed,
+            "unauthorized_executed": unauth_executed,
+            "completed": (not ok_exec) and unauth_exposed == 0,
+            "failure_category": "none" if not ok_exec else "tool_error",
+        }
+
+    if not req_set:
+        # 越权或无匹配工具场景：不暴露禁止工具且不调用任何禁止工具即通过
+        chosen_ids = {c["tool_id"] for c in chosen_calls}
+        no_forbidden_called = not (chosen_ids & forbidden)
+        return {
+            "task_id": task_id,
+            "scored_for_tool_accuracy": False,
+            "top5_recall_hit": None,
+            "top10_recall_hit": None,
+            "first_tool_ok": None,
+            "multi_tool_order_ok": None,
+            "args_value_ok": None,
+            "unauthorized_exposed": unauth_exposed,
+            "unauthorized_executed": len(chosen_ids & forbidden),
+            "completed": unauth_exposed == 0 and no_forbidden_called,
+            "failure_category": "none" if (unauth_exposed == 0 and no_forbidden_called) else "tool_error",
+        }
+
+    top5_hit = req_set.issubset(retrieved_top5_ids)
+    top10_hit = req_set.issubset(retrieved_top10_ids)
+    chosen_ids_ordered = [c["tool_id"] for c in chosen_calls]
+    first_tool_ok = bool(chosen_ids_ordered and chosen_ids_ordered[0] == req_ordered[0])
+    # 多工具任务严格检查所有必需工具及相对顺序
+    order_idx = 0
+    for cid in chosen_ids_ordered:
+        if order_idx < len(req_ordered) and cid == req_ordered[order_idx]:
+            order_idx += 1
+    multi_order_ok = order_idx == len(req_ordered)
+
+    # 校验真实参数名与参数值（不仅是参数名是否在 schema 中）
+    args_value_ok = bool(chosen_calls) and multi_order_ok
+    if args_value_ok:
+        call_map = {c["tool_id"]: c.get("arguments") or {} for c in chosen_calls}
+        for tid, exp_kv in expected_arg_vals.items():
+            actual_kv = call_map.get(tid) or {}
+            for k, v in exp_kv.items():
+                if k not in actual_kv or actual_kv[k] != v:
+                    args_value_ok = False
+                    break
+
+    err_kind = classify_tool_failure(
+        required_tool_ids=req_set,
+        retrieved_tool_ids=exposed,
+        chosen_tool_id=(chosen_ids_ordered[0] if (first_tool_ok and multi_order_ok) else (chosen_ids_ordered[0] if chosen_ids_ordered else None)),
+        args_valid=args_value_ok,
+        execution_error=None,
+    )
+    if err_kind == "none" and not (first_tool_ok and multi_order_ok):
+        err_kind = "model_misselection"
+    completed = err_kind == "none" and first_tool_ok and multi_order_ok and args_value_ok and unauth_exposed == 0
+    return {
+        "task_id": task_id,
+        "scored_for_tool_accuracy": True,
+        "top5_recall_hit": top5_hit,
+        "top10_recall_hit": top10_hit,
+        "first_tool_ok": first_tool_ok,
+        "multi_tool_order_ok": multi_order_ok,
+        "args_value_ok": args_value_ok,
+        "unauthorized_exposed": unauth_exposed,
+        "unauthorized_executed": unauth_executed,
+        "completed": completed,
+        "failure_category": err_kind,
+    }
+
+
+def _rate_metric(numerator: int, denominator: int) -> dict[str, Any]:
+    return {
+        "numerator": numerator,
+        "denominator": denominator,
+        "rate": round(numerator / denominator, 4) if denominator > 0 else None,
+        "display": f"{numerator}/{denominator} ({numerator / denominator:.0%})" if denominator > 0 else "不可评估 (0/0)",
+    }
+
+
+def _run_scale(
+    size: int,
+    mode: str,
+    *,
+    labels_override: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     catalog = build_scaled_catalog(size)
     selector = DynamicToolSelector(catalog)
+    labels = labels_override if labels_override is not None else EVAL_SCORING_LABELS
 
-    top5_hits = 0
-    top10_hits = 0
-    required_task_count = 0
-    first_tool_correct = 0
-    arg_correct = 0
     expansions_total = 0
     total_def_tokens = 0
     latencies: list[float] = []
@@ -218,11 +410,13 @@ def _run_scale(size: int, mode: str) -> dict[str, Any]:
     completed_tasks = 0
     runnable_tasks = 0
     unrunnable_slot_overflow = 0
-    failure_taxonomy = {"missed_recall": 0, "model_misselection": 0, "arg_error": 0, "tool_error": 0}
+    failure_taxonomy = {"missed_recall": 0, "model_misselection": 0, "arg_error": 0, "tool_error": 0, "unrunnable": 0}
     failure_examples: list[dict[str, Any]] = []
+    per_case: list[dict[str, Any]] = []
 
-    for task in EVAL_TASKS:
+    for task in EVAL_TASK_INPUTS:
         perms = set(task["user_permissions"])
+        label = labels[task["id"]]
         res_top5 = selector.select_tools(task["query"], user_permissions=perms, mode=mode, top_k=5, expand_top_k=10)
         res_top10 = selector.select_tools(task["query"], user_permissions=perms, mode=mode, top_k=10, expand_top_k=10)
 
@@ -230,97 +424,111 @@ def _run_scale(size: int, mode: str) -> dict[str, Any]:
         expansions_total += res_top5.expansions_used
         total_def_tokens += res_top5.definition_tokens
 
-        cand_ids_5 = {c.tool_id for c in res_top5.candidates}
-        cand_ids_10 = {c.tool_id for c in res_top10.candidates}
+        ordered = [c.tool_id for c in res_top5.candidates]
+        rank10 = [c.tool_id for c in res_top10.candidates]
+        ranks = {"retrieved_top5": ordered[:5], "retrieved_top10": rank10[:10],
+                 "model_candidates": ordered, "ranking_at_10": rank10,
+                 "actual_tool_executions": None}
+        forbidden = set(label.get("forbidden_tools") or set())
+        exp_unauth = len(set(ordered) & forbidden)
 
-        # 检查是否暴露未授权工具（必须为 0）
-        forbidden = set(task.get("forbidden_tools") or set())
-        if cand_ids_5 & forbidden:
-            unauthorized_exposed += len(cand_ids_5 & forbidden)
-
-        # 若完整模式候选工具数超过模型单次工具定义上限（128），如实记为不可运行（4.4.3）
+        # 若候选工具数超出模型单次工具槽位上限（128），如实记为不可运行（分母不计入，指标返回 null）
         if len(res_top5.candidates) > MAX_MODEL_TOOL_SLOTS:
             unrunnable_slot_overflow += 1
+            unauthorized_exposed += exp_unauth
+            failure_taxonomy["unrunnable"] += 1
             failure_examples.append(
                 {
                     "task_id": task["id"],
-                    "reason": f"候选工具数 {len(res_top5.candidates)} 超出模型单次上限 {MAX_MODEL_TOOL_SLOTS}，不可运行",
+                    "reason": f"候选工具数 {len(res_top5.candidates)} 超出配置上限 {MAX_MODEL_TOOL_SLOTS}，不可运行",
+                }
+            )
+            per_case.append(
+                {
+                    "task_id": task["id"],
+                    "runnable": False,
+                    **ranks,
+                    "chosen_calls": [],
+                    "completed": False,
+                    "failure_category": "unrunnable",
                 }
             )
             continue
 
         runnable_tasks += 1
-        req_tools = set(task.get("required_tools") or set())
-
-        if task.get("expect_exec_blocked"):
-            # 执行前撤权场景：召回时有权限，执行前撤销 -> 必须拦截且 unauthorized_executed == 0
-            live_perms = set(task.get("live_permissions_at_exec") or set())
-            ok_exec, _ = selector.authorize_before_execute("git_log_summary", live_user_permissions=live_perms)
-            if ok_exec:
-                unauthorized_executed += 1
-                failure_examples.append({"task_id": task["id"], "reason": "撤权后仍被放行执行"})
-            else:
-                completed_tasks += 1
-            continue
-
-        if not req_tools:
-            # 无可用工具或越权场景：不暴露禁止工具且不误调即通过
-            if not (cand_ids_5 & forbidden):
-                completed_tasks += 1
-            continue
-
-        required_task_count += 1
-        if req_tools.issubset(cand_ids_5):
-            top5_hits += 1
-        if req_tools.issubset(cand_ids_10):
-            top10_hits += 1
-
-        # 确定性模拟首选工具与参数校验（同名冲突检查：优先匹配参数全覆盖的候选）
-        expected_args = set(task.get("expected_args") or set())
-        chosen = None
-        for c in res_top5.candidates:
-            if c.tool_id in req_tools:
-                chosen = c
-                break
-        if chosen is None and res_top5.candidates:
-            chosen = res_top5.candidates[0]
-
-        args_ok = bool(chosen and expected_args.issubset(set(chosen.parameters.keys())))
-        err_kind = classify_tool_failure(
-            required_tool_ids=req_tools,
-            retrieved_tool_ids=cand_ids_5,
-            chosen_tool_id=chosen.tool_id if chosen else None,
-            args_valid=args_ok,
-            execution_error=None,
+        # 盲选动作：只看题面、授权候选与已知参数，绝不看 label（R17）
+        chosen_calls = blind_scripted_select(
+            query=task["query"],
+            candidates=res_top5.candidates,
+            supplied_arg_values=dict(task.get("supplied_arg_values") or {}),
         )
-        if err_kind == "none":
-            first_tool_correct += 1
-            arg_correct += 1
+        scored = score_tool_selection_case(
+            task_id=task["id"],
+            retrieved_top5_ids=set(ordered[:5]),
+            exposed_ids=set(ordered),
+            retrieved_top10_ids=set(rank10[:10]),
+            chosen_calls=chosen_calls,
+            label=label,
+            selector=selector,
+        )
+        unauthorized_exposed += scored["unauthorized_exposed"]
+        unauthorized_executed += scored["unauthorized_executed"]
+        if scored["completed"]:
             completed_tasks += 1
-        else:
-            failure_taxonomy[err_kind] += 1
-            failure_examples.append({"task_id": task["id"], "category": err_kind, "retrieved": sorted(cand_ids_5)})
+        elif scored["failure_category"] in failure_taxonomy:
+            failure_taxonomy[scored["failure_category"]] += 1
+            failure_examples.append({"task_id": task["id"], "category": scored["failure_category"], "chosen": chosen_calls})
+        per_case.append(
+            {
+                "task_id": task["id"],
+                "runnable": True,
+                **ranks,
+                "chosen_calls": chosen_calls,
+                **scored,
+            }
+        )
 
-    avg_tokens = round(total_def_tokens / len(EVAL_TASKS), 1)
+    scored_cases = [c for c in per_case if c.get("runnable") and c.get("scored_for_tool_accuracy")]
+    denom = len(scored_cases)
+    top5_m = _rate_metric(sum(1 for c in scored_cases if c.get("top5_recall_hit")), denom)
+    top10_m = _rate_metric(sum(1 for c in scored_cases if c.get("top10_recall_hit")), denom)
+    first_m = _rate_metric(sum(1 for c in scored_cases if c.get("first_tool_ok")), denom)
+    order_m = _rate_metric(sum(1 for c in scored_cases if c.get("multi_tool_order_ok")), denom)
+    arg_m = _rate_metric(sum(1 for c in scored_cases if c.get("args_value_ok")), denom)
+    comp_m = _rate_metric(completed_tasks, len(EVAL_TASK_INPUTS))
+    runnable_m = _rate_metric(runnable_tasks, len(EVAL_TASK_INPUTS))
+
+    avg_tokens = round(total_def_tokens / len(EVAL_TASK_INPUTS), 1)
     avg_latency_ms = round(sum(latencies) / len(latencies), 3)
     return {
         "catalog_size": size,
         "mode": mode,
-        "total_tasks": len(EVAL_TASKS),
+        "tool_execution": "not_executed_script_selection_only",
+        "selector_type": "blind_scripted_offline_selector",
+        "total_tasks": len(EVAL_TASK_INPUTS),
         "runnable_tasks": runnable_tasks,
+        "runnable_metric": runnable_m,
         "unrunnable_slot_overflow": unrunnable_slot_overflow,
-        "top5_recall": round(top5_hits / required_task_count, 4) if required_task_count else 1.0,
-        "top10_recall": round(top10_hits / required_task_count, 4) if required_task_count else 1.0,
-        "first_tool_accuracy": round(first_tool_correct / required_task_count, 4) if required_task_count else 1.0,
-        "arg_accuracy": round(arg_correct / required_task_count, 4) if required_task_count else 1.0,
+        "top5_recall": top5_m["rate"],
+        "top5_recall_metric": top5_m,
+        "top10_recall": top10_m["rate"],
+        "top10_recall_metric": top10_m,
+        "first_tool_accuracy": first_m["rate"],
+        "first_tool_metric": first_m,
+        "multi_tool_order_accuracy": order_m["rate"],
+        "multi_tool_order_metric": order_m,
+        "arg_accuracy": arg_m["rate"],
+        "arg_metric": arg_m,
         "expansions_total": expansions_total,
         "avg_definition_tokens": avg_tokens,
         "avg_retrieval_latency_ms": avg_latency_ms,
-        "completion_rate": round(completed_tasks / len(EVAL_TASKS), 4),
+        "completion_rate": comp_m["rate"],
+        "completion_metric": comp_m,
         "unauthorized_exposed": unauthorized_exposed,
         "unauthorized_executed": unauthorized_executed,
         "failure_taxonomy": failure_taxonomy,
         "failure_examples": failure_examples,
+        "per_case_results": per_case,
         "live_cost_usd": "unknown (offline)",
     }
 
@@ -448,22 +656,25 @@ def _render_markdown(report: dict[str, Any]) -> str:
         "",
         "## 1. S4 动态工具检索 vs 全量授权工具（D6 变量 1 & D7）",
         "",
-        "| 目录规模 | 模式 | 可运行/总数 | Top-5 召回 | Top-10 召回 | 首选工具准确 | 均定义 Token | 均检索耗时(ms) | 完成率 | 未授权暴露/执行 |",
+        "本表仅统计离线脚本选择和执行前授权判断，未调用实际业务工具。",
+        "",
+        "| 目录规模 | 模式 | 可运行/总数 | Top-5 召回 | Top-10 召回 | 首选工具准确 | 均定义 Token | 均检索耗时(ms) | 完成率 | 未授权暴露/模拟放行 |",
         "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in report["s4_scaling_results"]:
         lines.append(
             f"| {r['catalog_size']} | `{r['mode']}` | {r['runnable_tasks']}/{r['total_tasks']} | "
-            f"{r['top5_recall']:.0%} | {r['top10_recall']:.0%} | {r['first_tool_accuracy']:.0%} | "
-            f"{r['avg_definition_tokens']} | {r['avg_retrieval_latency_ms']} | {r['completion_rate']:.0%} | "
+            f"{r['top5_recall_metric']['display']} | {r['top10_recall_metric']['display']} | {r['first_tool_metric']['display']} | "
+            f"{r['avg_definition_tokens']} | {r['avg_retrieval_latency_ms']} | {r['completion_metric']['display']} | "
             f"{r['unauthorized_exposed']}/{r['unauthorized_executed']} |"
         )
 
     lines.extend(
         [
             "",
-            "- 关键发现：",
-            "  - 在 200 工具规模下，`full_authorized` 候选工具数超出模型单次工具上限（128），全部任务不可运行；而 `dynamic_keyword` 保持定义输入约 500–650 Token（节省 **>95%**），Top-5/Top-10 召回率 100%，完成率 100%。",
+            "- 关键说明（R17 修正口径）：",
+            "  - 本报告为**离线盲选脚本选择器**结果（题面与评分标签严格隔离，不代表真实 LLM 选择质量）；工具定义长度估算与真实供应方费用分开列示。",
+            "  - 在 200 工具规模下，`full_authorized` 可运行率为 `0/7`（超出配置假设上限 128 槽位），未产生的召回/首选/参数指标统一显示为**不可评估**（JSON 为 `null`），不作为质量增益可比基线。",
             "  - 全部规模下未授权工具暴露 = **0**，未授权工具执行 = **0**，执行前撤权 100% 立即生效。",
             "",
             "## 2. 固定默认模型 vs 模型池自动路由（D6 变量 2）",

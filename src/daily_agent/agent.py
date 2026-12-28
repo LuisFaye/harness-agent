@@ -172,6 +172,143 @@ class PromptSnapshot:
         }
 
 
+from daily_agent.model_router import ModelPoolRouter, RoutingDecision
+from daily_agent.project_space import ProjectSpaceStore
+from daily_agent.s4_tool_retrieval import DynamicToolSelector, ToolCatalogEntry
+from daily_agent.tool_governance import ToolGovernanceManager
+
+
+def build_authorized_project_context(
+    project_store: ProjectSpaceStore | None,
+    *,
+    user_id: str,
+    session_id: str,
+    query: str,
+    project_id: str | None = None,
+    top_k: int = 5,
+    max_chars: int = 4000,
+) -> tuple[str, list[dict[str, Any]], str | None]:
+    """按当前用户与会话实时核验项目成员权限并构建带出处的项目上下文（R13）。"""
+    if project_store is None:
+        return "", [], None
+    resolved_project = None
+    try:
+        if project_id:
+            resolved_project = project_store.get_project(project_id, user_id=user_id)
+        else:
+            for proj in project_store.list_projects(user_id=user_id):
+                if session_id in proj.session_ids and getattr(proj, "session_owners", {}).get(session_id, user_id) == user_id:
+                    resolved_project = proj
+                    break
+    except Exception:
+        return "", [], None
+    if resolved_project is None:
+        return "", [], None
+
+    hits = project_store.search_knowledge(
+        resolved_project.project_id,
+        user_id=user_id,
+        query=query,
+        top_k=top_k,
+    )
+    parts: list[str] = [f"当前项目空间：{resolved_project.name}（project_id={resolved_project.project_id}）"]
+    if resolved_project.rules:
+        parts.append("项目强制规则：\n" + "\n".join(f"- {r}" for r in resolved_project.rules))
+    if hits:
+        snippet_lines = []
+        for h in hits:
+            snippet_lines.append(
+                f"- [{h.get('title') or h.get('doc_title', '')} v{h.get('version') or h.get('doc_version', 1)} · {h.get('location', '')}] {h.get('snippet', '')}"
+            )
+        parts.append("授权项目检索片段（回答时请引用来源位置）：\n" + "\n".join(snippet_lines))
+    text = "\n\n".join(parts)
+    if len(text) > max_chars:
+        text = text[: max_chars - 12] + "\n...[已按预算截断]"
+    return text, hits, resolved_project.project_id
+
+
+def _tool_callable_name(tool: Any) -> str:
+    return str(getattr(tool, "name", None) or getattr(tool, "__name__", None) or type(tool).__name__)
+
+
+def _apply_s4_and_governance_filter(
+    active_tools: list[Any],
+    *,
+    query: str,
+    user_id: str,
+    project_id: str | None,
+    task_id: str | None,
+    governance_manager: ToolGovernanceManager | None,
+    tool_selector: DynamicToolSelector | None,
+    user_permissions: set[str] | None,
+    enable_tool_retrieval: bool,
+    has_pending_confirmation: bool,
+    explicit_tool_ids: list[str] | None = None,
+) -> tuple[list[Any], dict[str, Any]]:
+    """先实时权限过滤再执行 S4 检索，保证未授权工具零暴露（R12）。"""
+    original_names = [_tool_callable_name(t) for t in active_tools]
+    authorized_tools = list(active_tools)
+    filtered_by_governance = 0
+
+    if governance_manager is not None:
+        allowed_set = governance_manager.effective_allowed_tools(
+            user_id=user_id,
+            project_id=project_id,
+            task_id=task_id,
+        )
+        kept: list[Any] = []
+        for t in authorized_tools:
+            tname = _tool_callable_name(t)
+            if tname in allowed_set:
+                kept.append(t)
+            else:
+                filtered_by_governance += 1
+        authorized_tools = kept
+
+    retrieval_mode = "full_authorized"
+    retrieval_filtered_unauth = 0
+    candidate_names = [_tool_callable_name(t) for t in authorized_tools]
+
+    if tool_selector is not None:
+        perms = set(user_permissions or set())
+        eligible = list(authorized_tools)
+        sel = tool_selector.select_tools(
+            query,
+            user_permissions=perms,
+            project_id=project_id,
+            mode="dynamic_keyword" if enable_tool_retrieval else "full_authorized",
+            explicit_tool_ids=explicit_tool_ids,
+            has_pending_confirmation=has_pending_confirmation,
+        )
+        retrieval_mode = sel.mode
+        retrieval_filtered_unauth = sel.filtered_out_unauthorized
+        allowed_ids = {c.tool_id for c in sel.candidates}
+        authorized_tools = [t for t in authorized_tools if _tool_callable_name(t) in allowed_ids]
+        candidate_names = [c.tool_id for c in sel.candidates]
+        # 目录、版本与范围读取是同一附件调用链。命中一项时补齐其已授权前置工具。
+        attachment_names = {"attachment_outline", "attachment_read", "attachment_aggregate"}
+        if hasattr(governance_manager, "bind") and (attachment_names & perms):
+            allowed_ids.update(attachment_names & perms)
+            authorized_tools = [t for t in eligible if _tool_callable_name(t) in allowed_ids]
+            candidate_names = [_tool_callable_name(t) for t in authorized_tools]
+        if not candidate_names and hasattr(governance_manager, "bind") and not explicit_tool_ids:
+            authorized_tools = [t for t in eligible if _tool_callable_name(t) in perms][:5]
+            candidate_names = [_tool_callable_name(t) for t in authorized_tools]
+            retrieval_mode = "authorized_fallback"
+
+    authorized_tools.sort(key=_tool_sort_key)
+    final_names = [_tool_callable_name(t) for t in authorized_tools]
+    audit = {
+        "original_tool_count": len(original_names),
+        "filtered_by_governance": filtered_by_governance,
+        "filtered_by_retrieval_auth": retrieval_filtered_unauth,
+        "retrieval_mode": retrieval_mode,
+        "candidate_tool_names": candidate_names,
+        "final_tool_names": final_names,
+    }
+    return authorized_tools, audit
+
+
 @reuse_preparation
 def build_prompt_snapshot(
     query: str,
@@ -183,6 +320,9 @@ def build_prompt_snapshot(
     fast_mode: bool = False,
     extra_context_instructions: str | None = None,
     turn_overrides: tuple[tuple[str, str], ...] = (),
+    project_store: ProjectSpaceStore | None = None,
+    project_id: str | None = None,
+    selected_tools: tuple[str, ...] | None = None,
 ) -> PromptSnapshot:
     settings = load_settings()
     enabled_skills = list_enabled_skill_records() if enable_tools else []
@@ -192,6 +332,10 @@ def build_prompt_snapshot(
     mcp_tool_names = _connected_mcp_tool_names() if enable_tools else []
     database_tool_names = _database_tool_names() if enable_tools else []
     tool_names = sorted(dict.fromkeys([*skill_tool_names, *mcp_tool_names, *database_tool_names]))
+    if selected_tools is not None:
+        tool_names = list(selected_tools)
+        active_skills = [item for item in active_skills
+                         if str(item.tool_name or item.name).replace("-", "_") in tool_names]
     skill_names = [item.name for item in active_skills]
     try:
         message_context = MySQLContextBuilder().build_prompt_message_context(
@@ -220,17 +364,28 @@ def build_prompt_snapshot(
             enabled_skills=active_skills,
             tool_names=tool_names,
         )
+    project_context_text, project_hits, resolved_project_id = build_authorized_project_context(
+        project_store,
+        user_id=user_id,
+        session_id=session_id,
+        query=query,
+        project_id=project_id,
+    )
+    merged_extra = "\n\n".join(part for part in (project_context_text, extra_context_instructions) if part) or None
     input_messages = _build_input_messages(
         session_context=message_context.session_context,
         volatile_context=message_context.volatile_context,
         history_messages=message_context.history_messages,
         runtime_instructions=_build_runtime_context_instructions(),
-        extra_context_instructions=extra_context_instructions,
+        extra_context_instructions=merged_extra,
     )
     epoch_source = "\n\n".join([
         *instructions,
         message_context.cache_epoch,
         "\n".join(tool_names),
+        str(resolved_project_id or ""),
+        hashlib.sha256((project_context_text or "").encode("utf-8")).hexdigest()[:12],
+        ";".join(f"{k}={v}" for k, v in turn_overrides),
     ])
     cache_epoch = hashlib.sha256(epoch_source.encode("utf-8")).hexdigest()[:20]
     return PromptSnapshot(
@@ -266,15 +421,25 @@ def build_agent(
     tool_call_limit: int = 8,
     tool_hooks: list | None = None,
     confirmed_tool_names: set[str] | None = None,
+    turn_overrides: tuple[tuple[str, str], ...] = (),
+    project_store: ProjectSpaceStore | None = None,
+    project_id: str | None = None,
+    task_id: str | None = None,
+    governance_manager: ToolGovernanceManager | None = None,
+    tool_selector: DynamicToolSelector | None = None,
+    user_permissions: set[str] | None = None,
+    enable_tool_retrieval: bool = True,
+    model_router: ModelPoolRouter | None = None,
+    enable_model_routing: bool = True,
+    has_image: bool = False,
+    has_pending_confirmation: bool = False,
+    required_data_scope: str = "internal",
+    budget_spent_usd: float = 0.0,
+    budget_limit_usd: float | None = None,
+    explicit_tool_ids: list[str] | None = None,
+    extra_tools: list[Any] | None = None,
 ):
-    """延迟构建 Agno Agent，使不依赖 Agno 的 CLI 子命令（如 memory init）仍可运行。
-
-    Args:
-        user_id: 记忆库用户 ID，决定读取哪套偏好与对话。
-        session_id: 短期会话 ID，同一 ID 下会串联最近几轮对话与摘要。
-        plan: 可选任务计划，会转成 instructions 引导模型（ReAct 模式下一般不传）。
-        enable_tools: True 时把工具交给模型自主调用；False 只用于显式调试或兼容路径。
-    """
+    """延迟构建 Agno Agent，接入 S4 权限优先工具检索、模型池路由与授权项目上下文（R12/R13）。"""
     settings = load_settings()
     if not settings.model_api_key:
         raise MissingConfigError("缺少模型 API Key，无法使用自然语言 ask 命令。")
@@ -285,15 +450,22 @@ def build_agent(
     except ImportError as exc:
         raise DependencyError("缺少 agno 依赖，请先运行 pip install -e \".[dev]\"。") from exc
 
-    snapshot = build_prompt_snapshot(
-        query=query,
-        user_id=user_id,
-        session_id=session_id,
-        run_id=run_id,
-        plan=plan,
-        enable_tools=enable_tools,
-        extra_context_instructions=extra_context_instructions,
-    )
+    routing_decision: RoutingDecision | None = None
+    effective_settings = settings
+    if model_router is not None and enable_model_routing:
+        routing_decision = model_router.route(
+            query=query,
+            purpose="vision" if has_image else "general",
+            has_image=has_image,
+            has_pending_confirmation=has_pending_confirmation,
+            has_attachments_or_tools=enable_tools,
+            required_data_scope=required_data_scope,
+            budget_spent_usd=budget_spent_usd,
+            budget_limit_usd=budget_limit_usd,
+        )
+        if routing_decision.action in {"block_no_vision", "pause_budget_exceeded", "needs_receipt_check"} or not routing_decision.selected_model_id:
+            raise MissingConfigError(routing_decision.reason)
+        effective_settings = replace(settings, model_id=routing_decision.selected_model_id)
 
     active_tools: list = []
     if enable_tools:
@@ -333,27 +505,95 @@ def build_agent(
             )
         )
         active_tools.append(build_read_evidence_tool(user_id=user_id, session_id=session_id))
+        if extra_tools:
+            active_tools.extend(extra_tools)
         active_tools.sort(key=_tool_sort_key)
+
+    if hasattr(governance_manager, "bind") and tool_selector is not None:
+        governance_manager.bind({_tool_callable_name(t): t for t in active_tools}, tool_selector, user_permissions)
+    active_tools, tool_audit = _apply_s4_and_governance_filter(
+        active_tools,
+        query=query,
+        user_id=user_id,
+        project_id=project_id,
+        task_id=task_id,
+        governance_manager=governance_manager,
+        tool_selector=tool_selector,
+        user_permissions=user_permissions,
+        enable_tool_retrieval=enable_tool_retrieval,
+        has_pending_confirmation=has_pending_confirmation,
+        explicit_tool_ids=explicit_tool_ids,
+    )
+
+    snapshot = build_prompt_snapshot(
+        query=query,
+        user_id=user_id,
+        session_id=session_id,
+        run_id=run_id,
+        plan=plan,
+        enable_tools=enable_tools,
+        extra_context_instructions=extra_context_instructions,
+        turn_overrides=turn_overrides,
+        project_store=project_store,
+        project_id=project_id,
+        selected_tools=tuple(tool_audit["final_tool_names"]),
+    )
+
+    effective_hooks = list(tool_hooks or [])
+    if governance_manager is not None or tool_selector is not None:
+        def _pre_execute_auth_hook(function_name: str, function: Any, arguments: dict[str, Any]) -> Any:
+            if governance_manager is not None:
+                ok, reason = governance_manager.check_tool_invocation(
+                    user_id=user_id,
+                    project_id=project_id,
+                    task_id=task_id,
+                    tool_id=function_name,
+                )
+                if not ok:
+                    return f"LOOP_GUARD_PERMISSION_DENIED: {reason}"
+            if tool_selector is not None:
+                ok_s4, reason_s4 = tool_selector.authorize_before_execute(
+                    function_name,
+                    live_user_permissions=set(user_permissions or set()),
+                    project_id=project_id,
+                )
+                if not ok_s4:
+                    return f"LOOP_GUARD_PERMISSION_DENIED: {reason_s4}"
+            return function(**arguments)
+
+        effective_hooks.insert(0, _pre_execute_auth_hook)
 
     # 可执行 Skill 已经通过结构化 Tool 暴露给模型，不再重复装成 Agno 文档工具。
     # 这里只加载真正没有执行入口的知识型 Skill，避免模型只阅读说明书却假装完成外部操作。
     skill_loaders = _build_skill_loaders(LocalSkills)
+    if project_id and project_store and project_store.get_project(project_id, user_id=user_id).allowed_tools:
+        # Agno 额外的知识技能工具不在项目允许清单内，不单独向模型公布。
+        skill_loaders = []
 
-    return Agent(
+    agent = Agent(
         name="日常任务助手",
-        model=build_model(settings),
+        model=build_model(effective_settings),
         tools=with_tool_progress(active_tools),
         skills=Skills(loaders=skill_loaders),
         instructions=snapshot.instructions,
         additional_input=getattr(snapshot, "input_messages", []),
         tool_call_limit=max(1, int(tool_call_limit)),
-        tool_hooks=tool_hooks,
+        tool_hooks=effective_hooks or None,
         markdown=True,
         output_schema=AgentStructuredAnswer if enable_tools else None,
         parse_response=False,
         use_json_mode=enable_tools,
-        telemetry=settings.agno_telemetry,
+        telemetry=effective_settings.agno_telemetry,
     )
+    agent._harness_runtime_audit = {
+        "selected_model_id": getattr(effective_settings, "model_id", None),
+        "routing_decision": routing_decision.to_dict() if routing_decision else None,
+        "tool_audit": tool_audit,
+        "project_id": project_id,
+        "turn_overrides": list(turn_overrides),
+        "cache_epoch": getattr(snapshot, "cache_epoch", None),
+    }
+    return agent
 
 
 def build_fast_agent(
@@ -367,6 +607,12 @@ def build_fast_agent(
     tool_call_limit: int = 8,
     tool_hooks: list | None = None,
     confirmed_tool_names: set[str] | None = None,
+    turn_overrides: tuple[tuple[str, str], ...] = (),
+    project_store: ProjectSpaceStore | None = None,
+    project_id: str | None = None,
+    model_router: ModelPoolRouter | None = None,
+    budget_limit_usd: float | None = None,
+    budget_spent_usd: float = 0,
 ):
     """构建无工具、关闭深度思考的轻量 Agent，保留会话上下文和真实流式输出。"""
     del enable_tools, tool_call_limit, tool_hooks, confirmed_tool_names
@@ -387,9 +633,18 @@ def build_fast_agent(
         enable_tools=False,
         fast_mode=True,
         extra_context_instructions=extra_context_instructions,
+        turn_overrides=turn_overrides,
+        project_store=project_store,
+        project_id=project_id,
     )
     fast_settings = replace(settings, model_thinking_enabled=False)
-    return Agent(
+    if model_router:
+        choice = model_router.route(query=query, purpose="fast", budget_limit_usd=budget_limit_usd,
+                                    budget_spent_usd=budget_spent_usd)
+        if not choice.selected_model_id:
+            raise MissingConfigError(choice.reason)
+        fast_settings = replace(fast_settings, model_id=choice.selected_model_id)
+    agent = Agent(
         name="日常任务助手-快答",
         model=build_model(fast_settings),
         tools=[],
@@ -398,6 +653,8 @@ def build_fast_agent(
         markdown=True,
         telemetry=settings.agno_telemetry,
     )
+    agent._harness_runtime_audit = {"selected_model_id": fast_settings.model_id, "project_id": project_id}
+    return agent
 
 
 def _build_instructions(
@@ -508,17 +765,50 @@ def _tool_sort_key(tool: Any) -> tuple[str, str]:
     return name, type(tool).__name__
 
 
+def _build_collaboration_runtime_fact() -> str:
+    """将服务端真实的 Agno Team 多智能体协作状态与已启用角色注入本轮运行时事实，避免单智能体误报“不支持”。"""
+    try:
+        from daily_agent.services.agent_profiles import AgentProfileStore
+        from daily_agent.services.runtime_capabilities import CollaborationFeatureFlags
+
+        flags = CollaborationFeatureFlags.from_runtime_config()
+        if not flags.team_collaboration:
+            return "- 多智能体协作能力：当前未开启（管理员已关闭），仅支持单智能体与固定工作流。"
+        profiles = AgentProfileStore().list_profiles(include_disabled=False)
+        role_names = "、".join(p.name for p in profiles) if profiles else "主智能体、文档核对员、数据分析员、代码审阅员、资料检索员、独立审查员"
+        modes = ["顺序多成员核对（coordinate）"]
+        if flags.task_planning:
+            modes.append("动态任务规划（tasks）")
+        if flags.parallel_readonly:
+            modes.append(f"受控只读并行（单批上限 {flags.max_parallel_readonly_members} 成员）")
+        return (
+            f"- 多智能体协作能力：已启用原生 Agno Team（支持{'、'.join(modes)}）。\n"
+            f"- 当前已启用协作角色：{role_names}（可在「能力中心 → 智能体」查看与配置）。\n"
+            "- 触发与边界：普通问答保持单智能体直答（本轮未委派子智能体时不得假装已委派）；"
+            "当用户上传 2 份及以上资料（如合同与验收纪要 PDF、订单与退款表）并在对话框选择「协作核对」或发起多材料比对/矛盾排查/代码审阅/多表异常分析时，"
+            "服务端会自动启动原生多智能体分工读取、签发原文依据并在工作台展示成员卡与依据抽屉。"
+        )
+    except Exception:
+        return ""
+
+
 def _build_runtime_context_instructions(now: datetime | None = None) -> str:
-    """提供本轮运行时事实，避免模型自行猜测当前日期。"""
+    """提供本轮运行时事实，避免模型自行猜测当前日期或当前平台能力。"""
     current = now or datetime.now(ZoneInfo("Asia/Shanghai"))
-    return (
-        "运行时上下文：\n"
-        f"- 当前日期：{current:%Y-%m-%d}\n"
-        f"- 当前星期：{_weekday_zh(current)}\n"
-        "- 当前时区：Asia/Shanghai（UTC+08:00）\n"
-        "涉及今天、明天、昨天、本周等相对日期时，必须以这里的日期为准。\n"
-        "用户交付文件写入 outputs/（例如 outputs/通知.docx）；本轮结束会自动登记到对话卡片。"
-    )
+    collab_fact = _build_collaboration_runtime_fact()
+    lines = [
+        "运行时上下文：",
+        f"- 当前日期：{current:%Y-%m-%d}",
+        f"- 当前星期：{_weekday_zh(current)}",
+        "- 当前时区：Asia/Shanghai（UTC+08:00）",
+    ]
+    if collab_fact:
+        lines.append(collab_fact)
+    lines.extend([
+        "涉及今天、明天、昨天、本周等相对日期时，必须以这里的日期为准。",
+        "用户交付文件写入 outputs/（例如 outputs/通知.docx）；本轮结束会自动登记到对话卡片。",
+    ])
+    return "\n".join(lines)
 
 
 def _weekday_zh(value: datetime) -> str:

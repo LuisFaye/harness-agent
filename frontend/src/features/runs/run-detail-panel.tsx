@@ -120,8 +120,8 @@ function RunDetailContent({
   const projection = useMemo(() => historicalRunProjection(detail), [detail]);
   const trace = useMemo(() => parseRunTrace(detail.trace), [detail.trace]);
   return (
-    <article className="h-full min-h-0 min-w-0 overflow-y-auto bg-card" tabIndex={-1}>
-      <header className="sticky top-0 z-10 flex min-h-16 items-center gap-3 border-b bg-card/95 px-4 backdrop-blur sm:px-6">
+    <article className="h-full min-h-0 min-w-0 overflow-y-auto bg-transparent" tabIndex={-1}>
+      <header className="sticky top-0 z-10 flex min-h-16 items-center gap-3 border-b border-border/75 bg-white/82 px-4 backdrop-blur-xl sm:px-6 dark:bg-[#0d121c]/82">
         <Button aria-label="返回运行列表" className="lg:hidden" onClick={onBack} size="icon" variant="ghost">
           <ArrowLeft aria-hidden="true" />
         </Button>

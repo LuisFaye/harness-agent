@@ -288,7 +288,7 @@ function MessageItem({
     <Message className="conversation-message group/message mb-5" from={isUser ? "user" : "assistant"}>
       {!isUser ? (
         <div className="mb-1 flex min-h-6 items-center gap-2 text-xs font-medium text-muted-foreground">
-          <AgentMark className="size-5 [&_svg]:size-3" />
+          <AgentMark className="size-5 rounded-[6px] [&_svg]:size-3" />
           <span className="text-[12.5px] font-semibold text-foreground/90">Harness Agent</span>
           {(!isLiveAssistant || answerSettled) ? <MessageTimestamp createdAt={message.created_at} /> : null}
         </div>
@@ -363,10 +363,10 @@ function MessageItem({
       {!answerActive ? <MessageActions
         className={
           isUser
-            ? "min-h-6 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100"
+            ? "min-h-6 opacity-80 transition-opacity sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100"
             : isLastAssistant
               ? "conversation-actions mt-1 min-h-6"
-              : "conversation-actions mt-1 min-h-6 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100"
+              : "conversation-actions mt-1 min-h-6 opacity-80 transition-opacity sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100"
         }
       >
         <MessageAction
@@ -396,7 +396,7 @@ function MessageItem({
         ) : null}
       </MessageActions> : null}
       {isUser ? (
-        <div className="flex min-h-4 items-center justify-end pr-0.5 text-[11px] text-muted-foreground/70 tabular-nums opacity-0 transition-opacity group-hover/message:opacity-100">
+        <div className="flex min-h-4 items-center justify-end pr-0.5 text-[11px] text-muted-foreground/70 tabular-nums opacity-80 transition-opacity sm:opacity-0 sm:group-hover/message:opacity-100">
           <MessageTimestamp createdAt={message.created_at} showSeparator={false} />
         </div>
       ) : null}

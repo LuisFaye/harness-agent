@@ -1,3 +1,5 @@
+import { uploadSessionAttachment } from "@/lib/api/agent";
+import { decideTaskConfirmation } from "@/lib/api/tasks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -35,8 +37,8 @@ import {
 
 const PRESET_TEMPLATES = [
   { label: "每周月报对比", prompt: "每周五 18 点对比两份月报并生成差异 Excel 与三条结论" },
-  { label: "工作日异常巡检", prompt: "工作日 09:30 巡检关键指标并在结果变化时通知" },
-  { label: "文件上传自动核对", prompt: "上传文件完成时自动触发核对表格完整性" },
+  { label: "工作日华东月报", prompt: "工作日 09:30 对比两期月报差额，只算华东，生成 Excel" },
+  { label: "上传后对比月报", prompt: "上传文件完成时自动触发两期月报差额对比，生成 Excel" },
 ] as const;
 
 const RULE_KIND_LABELS: Record<string, string> = {
@@ -54,7 +56,22 @@ const PLAN_STATUS_META: Record<string, { label: string; badge: string }> = {
   disabled: { label: "草稿/停用", badge: "border-slate-300/60 bg-slate-500/10 text-slate-600 dark:text-slate-300" },
 };
 
-export function AutomationHubPanel() {
+export function AutomationHubPanel({ userId = "" }: { userId?: string }) {
+  const [files, setFiles] = useState<(File | null)[]>([null, null]);
+  const [fileKey, setFileKey] = useState(0);
+  const confirm = useMutation({
+    mutationFn: ({ task, ticket, approved }: { task: string; ticket: string; approved: boolean }) =>
+      decideTaskConfirmation(task, ticket, approved),
+    onSuccess: async ({ task }) => {
+      setFeedback({ tone: task.status === "failed" ? "danger" : "info", text: task.blocker || "任务状态 " + task.status });
+      await queryClient.invalidateQueries({ queryKey: ["automations"] });
+      await queryClient.invalidateQueries({ queryKey: ["automation-notifications"] });
+    },
+    onError: async (err: Error) => {
+      setFeedback({ tone: "danger", text: err.message });
+      await queryClient.invalidateQueries({ queryKey: ["automations"] });
+    },
+  });
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"plans" | "notifications" | "health">("plans");
   const [prompt, setPrompt] = useState("");
@@ -99,7 +116,11 @@ export function AutomationHubPanel() {
   const createMutation = useMutation({
     mutationFn: async (enabled: boolean) => {
       const resolved = preview ?? (await previewAutomationSchedule(prompt.trim(), timezone));
+      if ((enabled || files.some(Boolean)) && !files.every(Boolean)) throw new Error("请选择 A、B 两期工作簿");
+      const session = "auto-" + crypto.randomUUID();
+      const inputs = await Promise.all(files.flatMap((file) => file ? [uploadSessionAttachment(userId, session, file)] : []));
       return createAutomationPlan({
+        input_sources: inputs.map((item) => item.id),
         name: planName.trim() || resolved.prompt.slice(0, 24) || "自动计划",
         goal: resolved.goal,
         rule: resolved.rule,
@@ -110,6 +131,8 @@ export function AutomationHubPanel() {
     },
     onSuccess: async (created) => {
       setPrompt("");
+      setFiles([null, null]);
+      setFileKey((n) => n + 1);
       setPlanName("");
       setPreview(null);
       setFeedback({
@@ -180,67 +203,74 @@ export function AutomationHubPanel() {
 
   return (
     <div className="space-y-5">
-      {/* 液态水晶顶部导航胶囊 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1d8cf8]/20 bg-gradient-to-r from-[#1d8cf8]/[0.08] via-white/75 to-sky-100/40 p-2.5 shadow-[0_10px_30px_-18px_rgba(29,140,248,0.45)] backdrop-blur-xl dark:from-[#1d8cf8]/15 dark:via-slate-900/70 dark:to-sky-950/30">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="自动化工作区视图">
+      {plans.flatMap((plan) => plan.deliveries.filter((d) => d.status === "waiting_confirmation" && d.task_id && d.confirmation_id)
+        .map((d) => <div className="flex items-center gap-2 text-sm" key={d.delivery_id}>
+          {plan.name} · {plan.template.goal}
+          {[true, false].map((approved) => <Button key={String(approved)} size="sm" disabled={confirm.isPending}
+            onClick={() => confirm.mutate({ task: d.task_id!, ticket: d.confirmation_id!, approved })}>
+            {approved ? "确认执行" : "拒绝"}</Button>)}
+        </div>))}
+      {/* 分段导航与时区说明 */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="liquid-segmented" role="tablist" aria-label="自动化工作区视图">
           <TabPill
             active={activeTab === "plans"}
-            icon={<CalendarClock className="size-4" />}
+            icon={<CalendarClock className="size-3.5" />}
             label={`通用自动计划 (${plans.length})`}
             onClick={() => setActiveTab("plans")}
           />
           <TabPill
             active={activeTab === "notifications"}
             badge={unreadCount > 0 ? unreadCount : undefined}
-            icon={<Bell className="size-4" />}
+            icon={<Bell className="size-3.5" />}
             label="通知中心"
             onClick={() => setActiveTab("notifications")}
           />
           <TabPill
             active={activeTab === "health"}
-            icon={<Activity className="size-4" />}
+            icon={<Activity className="size-3.5" />}
             label="调度排障"
             onClick={() => setActiveTab("health")}
           />
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1d8cf8]/25 bg-white/70 px-3 py-1 text-xs font-medium text-[#1d8cf8] backdrop-blur-md dark:bg-slate-900/70">
-          <Globe2 className="size-3.5" />
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/85 px-3 py-1 text-xs font-medium text-muted-foreground shadow-2xs">
+          <Globe2 className="size-3.5 text-primary" />
           按用户时区与夏令时精准推算
         </span>
       </div>
 
       {feedback ? (
         <div
-          className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm backdrop-blur-md ${
+          className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm ${
             feedback.tone === "danger"
-              ? "border-destructive/30 bg-destructive/8 text-destructive"
-              : "border-[#1d8cf8]/30 bg-[#1d8cf8]/10 text-sky-900 dark:text-sky-100"
+              ? "border-destructive/25 bg-destructive/5 text-destructive"
+              : "border-primary/25 bg-primary-soft text-foreground"
           }`}
           role={feedback.tone === "danger" ? "alert" : "status"}
         >
-          {feedback.tone === "danger" ? <ShieldAlert className="size-4 shrink-0" /> : <CheckCircle2 className="size-4 shrink-0 text-[#1d8cf8]" />}
+          {feedback.tone === "danger" ? <ShieldAlert className="size-4 shrink-0" /> : <CheckCircle2 className="size-4 shrink-0 text-primary" />}
           <span>{feedback.text}</span>
         </div>
       ) : null}
 
       {activeTab === "plans" ? (
         <div className="space-y-5">
-          {/* 自然语言创建计划 · 液态水晶卡片 */}
-          <section className="rounded-2xl border border-[#1d8cf8]/22 bg-white/78 p-5 shadow-[0_14px_34px_-22px_rgba(29,140,248,0.45)] backdrop-blur-xl dark:bg-slate-900/72">
+          {/* 自然语言创建计划 */}
+          <section className="rounded-2xl border border-border bg-card p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="grid size-8 place-items-center rounded-xl bg-[#1d8cf8]/12 text-[#1d8cf8]">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8.5 place-items-center rounded-xl border border-border/80 bg-primary-soft text-primary shadow-2xs">
                   <Sparkles className="size-4" />
                 </span>
                 <div>
-                  <h2 className="text-sm font-semibold tracking-tight">自然语言创建通用自动计划</h2>
+                  <h2 className="text-sm font-semibold tracking-tight text-foreground">自然语言创建通用自动计划</h2>
                   <p className="text-xs text-muted-foreground">输入周期或事件触发描述，先预览时区与最近三次触发时刻，再确认启用。</p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {PRESET_TEMPLATES.map((tpl) => (
                   <button
-                    className="rounded-full border border-[#1d8cf8]/20 bg-[#1d8cf8]/[0.06] px-2.5 py-1 text-xs font-medium text-[#1d8cf8] transition hover:border-[#1d8cf8]/45 hover:bg-[#1d8cf8]/14"
+                    className="rounded-full border border-border bg-background/85 px-2.5 py-1 text-xs font-medium text-foreground/80 shadow-2xs transition hover:border-primary/35 hover:bg-primary-soft hover:text-primary"
                     key={tpl.label}
                     onClick={() => {
                       setPrompt(tpl.prompt);
@@ -255,10 +285,21 @@ export function AutomationHubPanel() {
               </div>
             </div>
 
+            <div key={fileKey} className="mt-4 space-y-2 rounded-xl border border-border/75 bg-muted/35 p-3 text-xs text-muted-foreground">
+              <p>当前可手动执行两期月报差额对比。定时调度未启用，预览时间仅供参考。上传事件只触发执行，仍使用计划绑定的 A、B 两份文件。</p>
+              {["A", "B"].map((label, index) => (
+                <label className="flex items-center gap-2 text-foreground" key={label}>{label} 期工作簿
+                  <input type="file" accept=".xlsx" onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    setFiles((prev) => prev.map((old, i) => index === i ? file : old));
+                  }} />
+                </label>
+              ))}
+            </div>
             <div className="mt-4 grid gap-3 md:grid-cols-[1fr_180px]">
               <input
                 aria-label="自然语言自动化需求"
-                className="w-full rounded-xl border border-[#1d8cf8]/20 bg-white/85 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#1d8cf8] focus:ring-2 focus:ring-[#1d8cf8]/20 dark:bg-slate-950/60"
+                className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm shadow-2xs outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-ring/25"
                 onChange={(e) => {
                   setPrompt(e.target.value);
                   setPreview(null);
@@ -268,7 +309,7 @@ export function AutomationHubPanel() {
               />
               <select
                 aria-label="计划时区"
-                className="rounded-xl border border-[#1d8cf8]/20 bg-white/85 px-3 py-2.5 text-sm outline-none transition focus:border-[#1d8cf8] dark:bg-slate-950/60"
+                className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm shadow-2xs outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-ring/25"
                 onChange={(e) => {
                   setTimezone(e.target.value);
                   setPreview(null);
@@ -286,7 +327,6 @@ export function AutomationHubPanel() {
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
                   <input
                     checked={notifyChangeOnly}
-                    className="accent-[#1d8cf8]"
                     onChange={(e) => setNotifyChangeOnly(e.target.checked)}
                     type="checkbox"
                   />
@@ -295,7 +335,6 @@ export function AutomationHubPanel() {
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
                   <input
                     checked={requiresConfirmation}
-                    className="accent-[#1d8cf8]"
                     onChange={(e) => setRequiresConfirmation(e.target.checked)}
                     type="checkbox"
                   />
@@ -321,7 +360,6 @@ export function AutomationHubPanel() {
                   存为停用草稿
                 </Button>
                 <Button
-                  className="bg-[#1d8cf8] text-white hover:bg-[#157be0]"
                   disabled={!prompt.trim() || createMutation.isPending}
                   onClick={() => createMutation.mutate(true)}
                   size="sm"
@@ -333,14 +371,14 @@ export function AutomationHubPanel() {
             </div>
 
             {preview ? (
-              <div className="mt-4 rounded-xl border border-[#1d8cf8]/25 bg-[#1d8cf8]/[0.05] p-3.5 text-xs">
+              <div className="mt-4 rounded-xl border border-border bg-muted/35 p-3.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-sky-900 dark:text-sky-100">
+                  <span className="font-semibold text-foreground">
                     解析结果：{RULE_KIND_LABELS[preview.rule.kind] ?? preview.rule.kind} · 时区 {preview.timezone}
                   </span>
                   <input
                     aria-label="计划名称"
-                    className="rounded-lg border border-[#1d8cf8]/25 bg-white/85 px-2.5 py-1 text-xs outline-none dark:bg-slate-950/60"
+                    className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-none focus:border-primary/50"
                     onChange={(e) => setPlanName(e.target.value)}
                     placeholder="计划名称"
                     value={planName}
@@ -350,10 +388,10 @@ export function AutomationHubPanel() {
                   <ol className="mt-2.5 grid gap-1.5 sm:grid-cols-3">
                     {preview.next_runs.map((item, idx) => (
                       <li
-                        className="rounded-lg border border-[#1d8cf8]/18 bg-white/75 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 dark:bg-slate-900/70 dark:text-slate-200"
+                        className="rounded-lg border border-border bg-card px-2.5 py-1.5 font-mono text-[11px] text-foreground shadow-2xs"
                         key={item.utc}
                       >
-                        <span className="mr-1.5 text-[#1d8cf8]">#{idx + 1}</span>
+                        <span className="mr-1.5 text-primary">#{idx + 1}</span>
                         {item.local.replace("T", " ").slice(0, 19)}
                       </li>
                     ))}
@@ -367,11 +405,11 @@ export function AutomationHubPanel() {
 
           {/* 计划卡片网格 */}
           {plansQuery.isLoading ? (
-            <div className="rounded-2xl border border-[#1d8cf8]/15 bg-white/70 p-8 text-center text-sm text-muted-foreground backdrop-blur-md">
+            <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-2xs">
               正在加载通用自动化计划...
             </div>
           ) : plans.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#1d8cf8]/25 bg-white/60 p-8 text-center backdrop-blur-md">
+            <div className="rounded-2xl border border-dashed border-border bg-card/65 p-8 text-center">
               <p className="text-sm font-semibold tracking-tight text-foreground">暂无自动任务</p>
               <p className="mt-1 text-xs text-muted-foreground">可在上方输入自然语言或点选模板快速创建通用自动计划。</p>
             </div>
@@ -399,7 +437,7 @@ export function AutomationHubPanel() {
       {activeTab === "notifications" ? (
         <section className="space-y-3" aria-label="站内通知中心">
           {notifications.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#1d8cf8]/25 bg-white/65 p-8 text-center text-sm text-muted-foreground backdrop-blur-md">
+            <div className="rounded-2xl border border-dashed border-border bg-card/65 p-8 text-center text-sm text-muted-foreground">
               暂无自动化通知记录。
             </div>
           ) : (
@@ -416,17 +454,29 @@ export function AutomationHubPanel() {
       ) : null}
 
       {activeTab === "health" ? (
-        <section className="rounded-2xl border border-[#1d8cf8]/20 bg-white/78 p-5 backdrop-blur-xl dark:bg-slate-900/72">
-          {healthQuery.data ? (
+        <section className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          {healthQuery.isError ? (
+            <p className="text-sm text-destructive" role="alert">
+              调度状态加载失败：{healthQuery.error instanceof Error ? healthQuery.error.message : "请稍后重试"}
+            </p>
+          ) : healthQuery.data ? (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-4">
                 <MetricTile label="已启用计划" value={String(healthQuery.data.enabled_plans)} />
                 <MetricTile label="待处理积压" value={String(healthQuery.data.due_backlog)} />
-                <MetricTile label="调度引擎" value={healthQuery.data.scheduler_backend} mono />
+                <MetricTile
+                  label="执行服务状态"
+                  value={healthQuery.data.executor_ready ? "已就绪" : "未就绪（已禁用模拟成功）"}
+                />
                 <MetricTile label="工作进程心跳" value={healthQuery.data.worker_heartbeat} mono />
               </div>
+              {healthQuery.data.executor_ready === false ? (
+                <p className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200" role="status">
+                  自动化执行器未就绪，暂时无法执行计划。
+                </p>
+              ) : null}
               <p className="text-xs text-muted-foreground">
-                Agno Scheduler 状态：<code className="rounded bg-muted px-1.5 py-0.5">{healthQuery.data.agno_scheduler_status}</code>（无法直接采集的底层心跳如实标为 unknown）。
+                Agno Scheduler 状态：<code className="rounded bg-muted px-1.5 py-0.5">{healthQuery.data.agno_scheduler_status}</code>（视图范围：{healthQuery.data.scope === "all_users_admin" ? "管理员脱敏汇总" : "仅当前用户"}；无法直接采集的底层心跳如实标为 unknown）。
               </p>
             </div>
           ) : (
@@ -454,11 +504,7 @@ function TabPill({
   return (
     <button
       aria-selected={active}
-      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-        active
-          ? "bg-[#1d8cf8] text-white shadow-[0_6px_18px_-8px_rgba(29,140,248,0.85)]"
-          : "text-slate-600 hover:bg-[#1d8cf8]/10 hover:text-[#1d8cf8] dark:text-slate-300"
-      }`}
+      className="liquid-segmented-tab"
       onClick={onClick}
       role="tab"
       type="button"
@@ -488,10 +534,10 @@ function AutomationPlanCard({
     badge: "border-border bg-muted text-muted-foreground",
   };
   return (
-    <article className="rounded-2xl border border-[#1d8cf8]/18 bg-white/80 p-4 shadow-[0_12px_28px_-22px_rgba(29,140,248,0.45)] backdrop-blur-xl transition hover:border-[#1d8cf8]/40 dark:bg-slate-900/75">
+    <article className="rounded-2xl border border-border bg-card p-4 shadow-2xs transition hover:border-primary/35 hover:shadow-xs">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold tracking-tight">{plan.name}</h3>
+          <h3 className="truncate text-sm font-semibold tracking-tight text-foreground">{plan.name}</h3>
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{plan.template.goal}</p>
         </div>
         <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusMeta.badge}`}>
@@ -500,7 +546,7 @@ function AutomationPlanCard({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <span className="rounded-md bg-[#1d8cf8]/10 px-2 py-0.5 font-medium text-[#1d8cf8]">
+        <span className="rounded-md bg-primary-soft px-2 py-0.5 font-medium text-primary">
           {RULE_KIND_LABELS[plan.rule.kind] ?? plan.rule.kind}
         </span>
         <span className="font-mono">{plan.rule.timezone}</span>
@@ -510,11 +556,11 @@ function AutomationPlanCard({
 
       {plan.next_run_at_utc ? (
         <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-          下次触发 (UTC)：{plan.next_run_at_utc.replace("T", " ").slice(0, 19)}
+          预计触发时间（调度停用，UTC）：{plan.next_run_at_utc.replace("T", " ").slice(0, 19)}
         </p>
       ) : null}
       {plan.last_result_summary ? (
-        <p className="mt-2 rounded-lg border border-[#1d8cf8]/12 bg-[#1d8cf8]/[0.04] px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200">
+        <p className="mt-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-foreground/85">
           最近交付：{plan.last_result_summary}
         </p>
       ) : null}
@@ -531,13 +577,12 @@ function AutomationPlanCard({
           {plan.status === "enabled" ? "暂停" : "启用"}
         </Button>
         <Button
-          className="border-[#1d8cf8]/30 bg-[#1d8cf8]/10 text-[#1d8cf8] hover:bg-[#1d8cf8]/20"
           disabled={running}
           onClick={onRunNow}
           size="sm"
           variant="outline"
         >
-          <Zap className="size-3.5" />
+          <Zap className="size-3.5 text-primary" />
           {running ? "执行中..." : "立即运行"}
         </Button>
       </div>
@@ -556,19 +601,24 @@ function NotificationRow({
 }) {
   return (
     <article
-      className={`rounded-2xl border p-4 backdrop-blur-xl transition ${
+      className={`rounded-2xl border p-4 transition ${
         notification.read
-          ? "border-border/75 bg-white/65 dark:bg-slate-900/55"
-          : "border-[#1d8cf8]/35 bg-gradient-to-r from-[#1d8cf8]/[0.08] to-white/85 shadow-[0_10px_26px_-18px_rgba(29,140,248,0.5)] dark:to-slate-900/80"
+          ? "border-border bg-card/70"
+          : "border-primary/25 bg-card shadow-xs"
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            {!notification.read ? <span className="size-2 rounded-full bg-[#1d8cf8]" aria-label="未读" /> : null}
-            <h3 className="text-sm font-semibold">{notification.title}</h3>
+            {!notification.read ? <span className="size-2 rounded-full bg-primary" aria-label="未读" /> : null}
+            <h3 className="text-sm font-semibold text-foreground">{notification.title}</h3>
+            {notification.result_verification === "unverified_legacy" ? (
+              <span className="rounded-full border border-amber-400/40 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                {notification.result_verification_label ?? "历史结果未核实"}
+              </span>
+            ) : null}
             {notification.diff_summary ? (
-              <span className="rounded-full border border-[#1d8cf8]/25 bg-[#1d8cf8]/10 px-2 py-0.5 text-[11px] font-medium text-[#1d8cf8]">
+              <span className="rounded-full border border-primary/20 bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">
                 {notification.diff_summary}
               </span>
             ) : null}
@@ -605,9 +655,9 @@ function NotificationRow({
 
 function MetricTile({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="rounded-xl border border-[#1d8cf8]/15 bg-[#1d8cf8]/[0.04] p-3">
+    <div className="rounded-xl border border-border bg-muted/35 p-3 shadow-2xs">
       <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className={`mt-1 truncate text-sm font-semibold ${mono ? "font-mono" : ""}`}>{value}</div>
+      <div className={`mt-1 truncate text-sm font-semibold text-foreground ${mono ? "font-mono" : ""}`}>{value}</div>
     </div>
   );
 }

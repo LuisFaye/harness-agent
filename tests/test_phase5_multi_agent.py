@@ -150,3 +150,42 @@ def test_e3_parent_cancel_propagation_stops_subsequent_subtasks(tmp_path: Path):
     # 第二批 s3、s4 绝不能启动
     assert "s3" not in started and "s4" not in started
     assert res["execution_counts"]["s3"] == 0 and res["execution_counts"]["s4"] == 0
+
+
+def test_r19_defaults_to_single_agent_and_disabling_parallel_keeps_single_agent_working(tmp_path: Path):
+    """R19：编排器默认单 Agent 模式，关闭并行开关后新任务正常按单 Agent 执行且不共享写目录。"""
+    orch = ControlledParallelOrchestrator(output_root=tmp_path / "out_default")
+    status = orch.capability_status()
+    assert status["default_mode"] == "single_agent"
+    assert status["parallel_enabled"] is False
+    assert status["live_pilot_verified"] is False
+
+    seen_dirs: list[str] = []
+
+    def worker(spec: SubtaskSpec, allowed: set[str], sub_dir: Path, cancel: threading.Event) -> SubtaskOutcome:
+        seen_dirs.append(str(sub_dir))
+        return SubtaskOutcome(
+            subtask_id=spec.subtask_id,
+            title=spec.title,
+            topic=spec.topic,
+            status="completed",
+            conclusion="ok",
+            evidence_refs=[f"ev:{spec.subtask_id}"],
+            used_tokens=100,
+            estimated_cost_usd=0.0001,
+        )
+
+    res = orch.execute_parent_task(
+        parent_task_id="pt-single",
+        parent_allowed_tools={"read_file"},
+        total_token_budget=1000,
+        subtasks=[
+            SubtaskSpec(subtask_id="a", title="A", input_ref="a", topic="t1", requested_tools={"read_file"}),
+            SubtaskSpec(subtask_id="b", title="B", input_ref="b", topic="t2", requested_tools={"read_file"}),
+        ],
+        worker_fn=worker,
+    )
+    assert res["mode"] == "single_agent"
+    assert res["max_concurrency"] == 1
+    assert res["status"] == "completed"
+    assert len(set(seen_dirs)) == 2  # 子任务输出目录隔离互不共享

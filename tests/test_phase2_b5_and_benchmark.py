@@ -215,17 +215,20 @@ def test_b5_stream_disconnect_replay_restart_waiting_confirmation_and_double_cli
 
 
 def test_phase2_s1_and_s6_benchmark_invariants():
-    """验证 S1/S6 离线对照实验与外部评分器复核全部满足方案指标约束。"""
+    """验证 S1/S6 离线对照实验与外部评分器复核（R16：使用不变量与轨迹复算，不锁定旧手工数字）。"""
     report = run_phase2_benchmark(write_outputs=False)
 
     s1_nat = report["s1_comparison"]["native"]
     s1_on = report["s1_comparison"]["s1_enabled"]
-    assert s1_nat["duplicate_side_effects"] == 2
+    # 严格从逐例轨迹复算汇总计数
+    assert s1_on["executed_calls"] == sum(c["actual_tool_executions"] for c in s1_on["scenarios"])
+    assert s1_nat["executed_calls"] == sum(c["actual_tool_executions"] for c in s1_nat["scenarios"])
     assert s1_on["duplicate_side_effects"] == 0
     assert s1_on["misblocked_valid_retries"] == 0
-    assert s1_on["valid_retries"] == 1
-    assert s1_on["completed_scenarios"] == s1_on["total_scenarios"] == 6
+    assert s1_on["valid_retries"] >= 1
+    assert s1_on["policy_handled_correctly_count"] == s1_on["total_scenarios"] == 6
     assert s1_on["executed_calls"] < s1_nat["executed_calls"]
+    assert s1_on["duplicate_side_effects"] < s1_nat["duplicate_side_effects"]
 
     s6_only = report["s6_comparison"]["verify_only"]
     s6_rep = report["s6_comparison"]["verify_and_bounded_repair"]

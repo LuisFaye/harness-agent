@@ -10,7 +10,6 @@ import {
   testModelConnection,
   type ModelConfigWritePayload,
 } from "@/lib/api/management";
-import { cn } from "@/lib/utils";
 
 import { ProjectWorkspacePanel } from "@/features/projects/project-workspace-panel";
 import { MemoryManagementPanel } from "./memory-management-panel";
@@ -67,20 +66,15 @@ export function SettingsPage() {
         </div>
       </PageHeader>
 
-      {/* 液态水晶分段导航：模型连接 / 记忆管理 */}
+      {/* 统一分段导航：模型连接 / 记忆管理 / 项目空间 */}
       <div
         aria-label="设置分区"
-        className="mt-5 inline-flex items-center gap-1 rounded-2xl border border-white/85 bg-white/70 p-1 shadow-xs backdrop-blur-xl dark:border-slate-700/55 dark:bg-slate-900/65"
+        className="liquid-segmented mt-5"
         role="tablist"
       >
         <button
           aria-selected={activeSection === "model"}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all",
-            activeSection === "model"
-              ? "bg-primary text-primary-foreground shadow-sm shadow-sky-500/25"
-              : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
-          )}
+          className="liquid-segmented-tab"
           onClick={() => setActiveSection("model")}
           role="tab"
           type="button"
@@ -90,12 +84,7 @@ export function SettingsPage() {
         </button>
         <button
           aria-selected={activeSection === "memory"}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all",
-            activeSection === "memory"
-              ? "bg-primary text-primary-foreground shadow-sm shadow-sky-500/25"
-              : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
-          )}
+          className="liquid-segmented-tab"
           onClick={() => setActiveSection("memory")}
           role="tab"
           type="button"
@@ -105,12 +94,7 @@ export function SettingsPage() {
         </button>
         <button
           aria-selected={activeSection === "projects"}
-          className={cn(
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-all",
-            activeSection === "projects"
-              ? "bg-primary text-primary-foreground shadow-sm shadow-sky-500/25"
-              : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
-          )}
+          className="liquid-segmented-tab"
           onClick={() => setActiveSection("projects")}
           role="tab"
           type="button"

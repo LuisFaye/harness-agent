@@ -54,14 +54,14 @@ export function AppNavigation({ onNavigate }: { onNavigate?: () => void }) {
           <nav aria-label="更多功能" className="space-y-0.5">
             {items.map(({ to, label, description, icon: Icon }) => (
               <NavLink key={to} to={to} onClick={navigate} className={({ isActive }) => cn(
-                "group/more flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 transition-colors hover:bg-white/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "group/more flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-foreground/[0.045] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.06]",
                 isActive && "bg-primary-soft text-primary",
               )}>
                 <span className="liquid-glass-pill grid size-7.5 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors group-hover/more:text-primary">
                   <Icon aria-hidden="true" className="size-3.5 shrink-0" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[12.5px] font-medium leading-snug">{label}</span>
+                  <span className="block text-[12.5px] font-medium leading-snug text-foreground">{label}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">{description}</span>
                 </span>
               </NavLink>

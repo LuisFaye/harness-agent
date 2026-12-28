@@ -85,10 +85,10 @@ export function RunsPage() {
   return (
     <section
       aria-labelledby="runs-page-title"
-      className="flex h-full min-h-0 flex-col p-4 sm:p-6"
+      className="flex h-full min-h-0 flex-col overflow-hidden"
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/85 bg-card shadow-xs">
-        <div className="shrink-0 border-b border-border/75 px-5 py-5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="shrink-0 border-b border-border/75 bg-white/55 px-5 py-4 backdrop-blur-md sm:px-6 sm:py-5 dark:bg-transparent">
           <PageHeader title="运行监控" description="查看运行状态、任务结果和执行过程。" icon={Activity} id="runs-page-title">
           <Button disabled={workspace.listFetching} onClick={() => void workspace.refresh()} variant="outline">
             <RefreshCw aria-hidden="true" className={workspace.listFetching ? "animate-spin" : ""} />
@@ -98,7 +98,7 @@ export function RunsPage() {
           <GovernanceDashboardPanel />
         </div>
 
-        <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
           <div className={cn("min-h-0", runId && "hidden lg:block")}>
             <RunListPanel
               error={workspace.listError}

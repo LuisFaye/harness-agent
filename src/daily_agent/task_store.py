@@ -9,6 +9,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import os
+import socket
 import json
 from pathlib import Path
 import threading
@@ -20,7 +22,9 @@ from daily_agent.task_models import (
     ConfirmationTicket,
     OperationReceipt,
     STEP_STATUS_COMPLETED,
+    STEP_STATUS_FAILED,
     STEP_STATUS_INVALIDATED,
+    STEP_STATUS_NEEDS_VERIFICATION,
     STEP_STATUS_PENDING,
     TASK_STATUS_CANCELLED,
     TASK_STATUS_COMPLETED,
@@ -30,6 +34,7 @@ from daily_agent.task_models import (
     TASK_STATUS_QUEUED,
     TASK_STATUS_RUNNING,
     TASK_STATUS_WAITING_CONFIRMATION,
+    TASK_STATUS_WAITING_INPUT,
     TASK_TERMINAL_STATUSES,
     TaskAttempt,
     TaskBudget,
@@ -38,6 +43,18 @@ from daily_agent.task_models import (
     TaskStep,
     utc_now_iso,
 )
+
+_VOLATILE_FINGERPRINT_KEYS = frozenset(
+    {"timestamp", "created_at", "updated_at", "request_time", "sent_at", "client_timestamp", "nonce"}
+)
+
+_UNCLAIMABLE_STATUSES = frozenset(
+    {
+        TASK_STATUS_WAITING_CONFIRMATION,
+        TASK_STATUS_WAITING_INPUT,
+        TASK_STATUS_NEEDS_VERIFICATION,
+    }
+) | TASK_TERMINAL_STATUSES
 
 
 class TaskStoreError(ValueError):
@@ -56,9 +73,64 @@ class StaleWorkerError(TaskStoreError):
     """旧执行进程/失效租约尝试覆盖终态或新尝试结果时抛出。"""
 
 
-def compute_request_fingerprint(query: str, *, session_id: str, extra: dict[str, Any] | None = None) -> str:
+def _canonicalize_value(value: Any) -> Any:
+    """规范化任意嵌套结构用于稳定指纹计算：统一键序、忽略无关时间戳，保留列表业务顺序。"""
+    if isinstance(value, dict):
+        return {
+            str(k): _canonicalize_value(v)
+            for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+            if str(k) not in _VOLATILE_FINGERPRINT_KEYS
+        }
+    if isinstance(value, (set, frozenset)):
+        return sorted((_canonicalize_value(v) for v in value), key=lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True))
+    if isinstance(value, (list, tuple)):
+        return [_canonicalize_value(v) for v in value]
+    if isinstance(value, str):
+        return " ".join(value.split())
+    return value
+
+
+def compute_request_fingerprint(
+    query: str,
+    *,
+    session_id: str,
+    project_id: str | None = None,
+    active_requirements: list[str] | None = None,
+    steps: list[TaskStep] | None = None,
+    budget: TaskBudget | None = None,
+    parent_task_id: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> str:
+    """用服务端解析后的完整业务请求生成稳定去重指纹（R06）。"""
+    normalized_query = " ".join(str(query or "").split())
+    normalized_reqs = [" ".join(str(r or "").split()) for r in (active_requirements if active_requirements is not None else [normalized_query])]
+    normalized_steps = [
+        {
+            "step_id": str(s.step_id),
+            "title": " ".join(str(s.title or "").split()),
+            "depends_on": sorted(str(d) for d in (s.depends_on or [])),
+            "acceptance_criteria": [" ".join(str(c or "").split()) for c in (s.acceptance_criteria or [])],
+        }
+        for s in (steps or [])
+    ]
+    eff_budget = budget or TaskBudget()
+    normalized_budget = {
+        "max_tool_calls": int(eff_budget.max_tool_calls),
+        "max_duration_seconds": int(eff_budget.max_duration_seconds),
+        "max_replans": int(eff_budget.max_replans),
+    }
     payload = json.dumps(
-        {"query": " ".join(str(query or "").split()), "session_id": session_id, "extra": extra or {}},
+        {
+            "version": 2,
+            "query": normalized_query,
+            "session_id": str(session_id or ""),
+            "project_id": project_id or None,
+            "active_requirements": normalized_reqs,
+            "steps": normalized_steps,
+            "budget": normalized_budget,
+            "parent_task_id": parent_task_id or None,
+            "extra": _canonicalize_value(extra or {}),
+        },
         ensure_ascii=False,
         sort_keys=True,
     )
@@ -129,6 +201,7 @@ class TaskStore:
         project_id: str | None = None,
         parent_task_id: str | None = None,
         extra_fingerprint: dict[str, Any] | None = None,
+        attachment_ids: list[str] | None = None,
     ) -> tuple[TaskRecord, bool]:
         """创建任务或按 (user_id, client_request_id) 幂等去重。
 
@@ -137,7 +210,18 @@ class TaskStore:
         step_list = list(steps or [])
         if step_list:
             validate_plan_dag(step_list)
-        fingerprint = compute_request_fingerprint(original_goal, session_id=session_id, extra=extra_fingerprint)
+        resolved_budget = budget or TaskBudget()
+        resolved_reqs = list(active_requirements) if active_requirements is not None else [original_goal]
+        fingerprint = compute_request_fingerprint(
+            original_goal,
+            session_id=session_id,
+            project_id=project_id,
+            active_requirements=resolved_reqs,
+            steps=step_list,
+            budget=resolved_budget,
+            parent_task_id=parent_task_id,
+            extra=extra_fingerprint,
+        )
 
         with self._locked():
             req_index = self._load_index()
@@ -147,8 +231,8 @@ class TaskStore:
                 if existing_task_id:
                     existing = self._read_record(existing_task_id)
                     if existing and existing.user_id == user_id:
-                        if existing.request_fingerprint != fingerprint:
-                            raise TaskConflictError("相同请求编号对应的任务内容不一致，已拒绝复用。")
+                        if not existing.request_fingerprint or existing.request_fingerprint != fingerprint:
+                            raise TaskConflictError("相同请求编号对应的任务内容、项目或参数不一致（或旧指纹无法核验等价性），已拒绝复用。")
                         return existing, False
 
             task_id = f"task-{uuid.uuid4().hex[:16]}"
@@ -159,13 +243,14 @@ class TaskStore:
                 session_id=session_id,
                 project_id=project_id,
                 original_goal=original_goal,
-                active_requirements=list(active_requirements or [original_goal]),
+                active_requirements=resolved_reqs,
                 status=TASK_STATUS_QUEUED,
-                budget=budget or TaskBudget(),
+                budget=resolved_budget,
                 client_request_id=client_request_id,
                 request_fingerprint=fingerprint,
                 parent_task_id=parent_task_id,
                 steps=step_list,
+                attachment_ids=list(attachment_ids or []),
                 created_at=now,
                 updated_at=now,
             )
@@ -204,6 +289,73 @@ class TaskStore:
             items.sort(key=lambda r: r.updated_at, reverse=True)
             return items[: max(1, min(100, int(limit)))]
 
+    def list_all_tasks(self, *, user_id: str | None = None) -> list[TaskRecord]:
+        """按身份列出全部任务（不做静默 100 条截断，用于准确看板统计 R03）。"""
+        with self._locked():
+            items: list[TaskRecord] = []
+            for path in self.records_dir.glob("*.json"):
+                rec = self._read_path(path)
+                if rec is None:
+                    continue
+                if user_id is not None and rec.user_id != user_id:
+                    continue
+                items.append(rec)
+            items.sort(key=lambda r: r.updated_at, reverse=True)
+            return items
+
+    def bind_inputs(self, task_id: str, *, user_id: str, attachment_ids: list[str]) -> None:
+        with self._locked():
+            rec = self._read_record(task_id)
+            if not rec or rec.user_id != user_id:
+                raise TaskNotFoundError("任务不存在。")
+            if rec.status not in {TASK_STATUS_QUEUED, TASK_STATUS_PAUSED}:
+                raise TaskConflictError("仅待执行或暂停的任务可更换附件。")
+            if rec.attachment_ids != attachment_ids and any(t.status == "confirmed" for t in rec.confirmations):
+                raise TaskConflictError("确认后不可更换输入，请重新发起。")
+            if rec.attachment_ids != attachment_ids:
+                rec.attachment_ids = list(attachment_ids)
+                rec.version += 1
+                rec.updated_at = utc_now_iso()
+                self._write_record(rec)
+
+    def charge_repair(self, task_id: str, *, user_id: str, lease_token: int) -> None:
+        with self._locked():
+            rec = self._require_active_lease(task_id, user_id=user_id, lease_token=lease_token)
+            if rec.budget.used_replans >= rec.budget.max_replans:
+                raise TaskConflictError("已耗尽修复预算。")
+            rec.budget.used_replans += 1
+            self._write_record(rec)
+
+    @staticmethod
+    def _owner_exited(rec: TaskRecord) -> bool:
+        # 仅回收可证明已退出的本机进程。跨节点或身份未知的执行者不可抢占。
+        if not rec.lease_pid or rec.lease_host != socket.gethostname():
+            return False
+        try:
+            os.kill(rec.lease_pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
+
+    def public_task(self, rec: TaskRecord) -> dict:
+        """只返回工作台需要的摘要，恢复用的源表缓存和本机进程信息留在服务端。"""
+        from daily_agent.services.task_actions import compute_allowed_actions
+
+        result = rec.to_dict()
+        can_resume = rec.status == "running" and self._owner_exited(rec)
+        result["can_resume"] = can_resume
+        result["allowed_actions"] = compute_allowed_actions(rec, can_resume=can_resume)
+        result["member_runs"] = [m.to_summary_dict() for m in rec.member_runs]
+        result["verified_step_count"] = sum(1 for s in rec.steps if s.status == STEP_STATUS_COMPLETED)
+        result["required_step_count"] = len(rec.steps)
+        for key in ("lease_host", "lease_pid"):
+            result.pop(key, None)
+        for step in result["steps"]:
+            step.pop("output_data", None)
+        return result
+
     def claim_task(
         self,
         task_id: str,
@@ -212,15 +364,40 @@ class TaskStore:
         worker_id: str,
         force_takeover: bool = False,
     ) -> tuple[TaskRecord, int] | None:
-        """原子领取任务，同一时刻只允许一个有效执行者持有租约（B1/B6）。"""
+        """原子领取任务：仅允许可领取状态且无有效执行权的任务被领取（R07）。
+
+        同名或异名执行者在已有有效租约时均不得重复领取；等待确认、待核实或终态不可领取。
+        """
         with self._locked():
             rec = self._read_record(task_id)
             if rec is None or rec.user_id != user_id:
                 raise TaskNotFoundError("任务不存在或不属于当前用户。")
-            if rec.status in TASK_TERMINAL_STATUSES or rec.cancel_requested:
+            if rec.status in _UNCLAIMABLE_STATUSES or rec.cancel_requested:
                 return None
-            if rec.lease_owner is not None and rec.lease_owner != worker_id and not force_takeover:
+            if rec.status not in {TASK_STATUS_QUEUED, TASK_STATUS_PAUSED, TASK_STATUS_RUNNING}:
                 return None
+            if rec.lease_owner is not None:
+                if not force_takeover and not self._owner_exited(rec):
+                    return None
+                if any(r.status in {"prepared", "unverified"} and not r.operation_id.startswith("write-excel-")
+                       for r in rec.receipts):
+                    rec.status = TASK_STATUS_NEEDS_VERIFICATION
+                    rec.blocker = "前次操作缺少可靠回执，需先核实。"
+                    rec.version += 1
+                    rec.updated_at = utc_now_iso()
+                    if rec.attempts and not rec.attempts[-1].finished_at:
+                        rec.attempts[-1].status = rec.status
+                        rec.attempts[-1].finished_at = rec.updated_at
+                    rec.lease_owner = None
+                    rec.lease_token += 1
+                    self._write_record(rec)
+                    return None
+                if rec.attempts and not rec.attempts[-1].finished_at:
+                    rec.attempts[-1].status = "interrupted"
+                    rec.attempts[-1].finished_at = utc_now_iso()
+            rec.pause_requested = False
+            rec.lease_pid = os.getpid()
+            rec.lease_host = socket.gethostname()
             rec.lease_owner = worker_id
             rec.lease_token += 1
             rec.status = TASK_STATUS_RUNNING
@@ -229,14 +406,41 @@ class TaskStore:
             self._write_record(rec)
             return rec, rec.lease_token
 
-    def release_lease(self, task_id: str, *, user_id: str, lease_token: int) -> None:
+    def verify_active_lease(self, task_id: str, *, user_id: str, lease_token: int) -> bool:
+        """实际调用前复查执行权是否仍有效且未被取消/接管（R07）。"""
+        with self._locked():
+            rec = self._read_record(task_id)
+            if rec is None or rec.user_id != user_id:
+                return False
+            if rec.status in TASK_TERMINAL_STATUSES or rec.cancel_requested:
+                return False
+            if rec.lease_owner is None or rec.lease_token != lease_token:
+                return False
+            return True
+
+    def release_lease(
+        self,
+        task_id: str,
+        *,
+        user_id: str,
+        lease_token: int,
+        pause_task: bool = False,
+    ) -> None:
         with self._locked():
             rec = self._read_record(task_id)
             if rec is None or rec.user_id != user_id:
                 return
-            if rec.lease_token == lease_token:
+            if rec.lease_token == lease_token and rec.lease_owner is not None:
                 rec.lease_owner = None
+                rec.lease_token += 1
+                if rec.status == TASK_STATUS_RUNNING and not rec.cancel_requested:
+                    rec.status = TASK_STATUS_PAUSED if pause_task else TASK_STATUS_QUEUED
+                rec.pause_requested = False
                 rec.updated_at = utc_now_iso()
+                rec.version += 1
+                if rec.attempts and not rec.attempts[-1].finished_at:
+                    rec.attempts[-1].status = TASK_STATUS_PAUSED if pause_task else "interrupted"
+                    rec.attempts[-1].finished_at = rec.updated_at
                 self._write_record(rec)
 
     def start_attempt(
@@ -279,6 +483,7 @@ class TaskStore:
         status: str,
         output_summary: str | None = None,
         output_data: dict[str, Any] | None = None,
+        input_versions: dict[str, str] | None = None,
         evidence_refs: list[str] | None = None,
         artifact_ids: list[str] | None = None,
         error_message: str | None = None,
@@ -294,6 +499,8 @@ class TaskStore:
                 step.output_summary = output_summary
             if output_data is not None:
                 step.output_data = dict(output_data)
+            if input_versions is not None:
+                step.input_versions = dict(input_versions)
             if evidence_refs:
                 for ref in evidence_refs:
                     if ref not in step.evidence_refs:
@@ -381,6 +588,12 @@ class TaskStore:
             self._write_record(rec)
             return receipt
 
+    def record_framework_run(self, task_id, *, user_id, lease_token, framework_run_id):
+        with self._locked():
+            rec = self._require_active_lease(task_id, user_id=user_id, lease_token=lease_token)
+            rec.attempts[-1].framework_run_id = framework_run_id
+            self._write_record(rec)
+
     def finish_task(
         self,
         task_id: str,
@@ -390,14 +603,21 @@ class TaskStore:
         status: str,
         blocker: str | None = None,
         next_action: str | None = None,
+        expected_plan_version: int | None = None,
     ) -> TaskRecord:
         """终态或暂停态写回；禁止失效租约或取消后覆盖已确认终态（B6）。"""
         with self._locked():
             rec = self._require_active_lease(task_id, user_id=user_id, lease_token=lease_token)
+            if rec.pause_requested and status == TASK_STATUS_COMPLETED:
+                status = TASK_STATUS_PAUSED
+                blocker = "用户请求暂停"
+            if expected_plan_version is not None and rec.plan_version != expected_plan_version:
+                status = TASK_STATUS_PAUSED
+                blocker = "计划已变更，请按最新口径继续"
             rec.status = status
             rec.blocker = blocker
             rec.next_action = next_action
-            if rec.attempts:
+            if rec.attempts and not rec.attempts[-1].finished_at:
                 rec.attempts[-1].status = status
                 rec.attempts[-1].finished_at = utc_now_iso()
             if status in TASK_TERMINAL_STATUSES or status in {
@@ -411,25 +631,68 @@ class TaskStore:
             self._write_record(rec)
             return rec
 
+    def invalidate_steps(
+        self,
+        task_id: str,
+        *,
+        user_id: str,
+        lease_token: int,
+        step_ids: list[str],
+        reason: str,
+    ) -> TaskRecord:
+        """在活跃租约下显式使步骤及其下游失效并记录失效原因（R04）。"""
+        with self._locked():
+            rec = self._require_active_lease(task_id, user_id=user_id, lease_token=lease_token)
+            affected = _collect_with_downstream(rec.steps, set(step_ids))
+            now = utc_now_iso()
+            for step in rec.steps:
+                if step.step_id in affected and step.status != STEP_STATUS_PENDING:
+                    step.status = STEP_STATUS_INVALIDATED
+                    step.updated_at = now
+            if reason and reason not in rec.plan_change_notes:
+                rec.plan_change_notes.append(reason)
+            rec.version += 1
+            rec.updated_at = now
+            self._write_record(rec)
+            return rec
+
+    def request_pause(self, task_id: str, *, user_id: str) -> TaskRecord:
+        with self._locked():
+            rec = self._read_record(task_id)
+            if not rec or rec.user_id != user_id:
+                raise TaskNotFoundError("未找到任务")
+            if rec.status != TASK_STATUS_RUNNING or rec.cancel_requested:
+                raise TaskConflictError("只能暂停运行中的任务")
+            rec.pause_requested = True
+            rec.version += 1
+            rec.updated_at = utc_now_iso()
+            self._write_record(rec)
+            return rec
+
     def cancel_task(self, task_id: str, *, user_id: str, reason: str = "用户取消任务") -> TaskRecord:
-        """请求并落地取消；若任务已确认完成则保持原终态不被覆盖（B6）。"""
+        """请求并落地取消；同步作废所有待确认票据与旧执行权，若已终态则不被覆盖（R05/B6）。"""
         with self._locked():
             rec = self._read_record(task_id)
             if rec is None or rec.user_id != user_id:
                 raise TaskNotFoundError("任务不存在或不属于当前用户。")
             if rec.status in TASK_TERMINAL_STATUSES:
                 return rec
+            now = utc_now_iso()
             rec.cancel_requested = True
             rec.status = TASK_STATUS_CANCELLED
             rec.blocker = reason
             rec.next_action = None
             rec.lease_owner = None
             rec.lease_token += 1  # 立即作废在途旧执行者租约，防止后续写回覆盖取消终态
+            for ticket in rec.confirmations:
+                if ticket.status == "pending":
+                    ticket.status = "invalidated"
+                    ticket.consumed_at = now
             if rec.attempts and rec.attempts[-1].finished_at is None:
                 rec.attempts[-1].status = TASK_STATUS_CANCELLED
-                rec.attempts[-1].finished_at = utc_now_iso()
+                rec.attempts[-1].finished_at = now
             rec.version += 1
-            rec.updated_at = utc_now_iso()
+            rec.updated_at = now
             self._write_record(rec)
             return rec
 
@@ -443,22 +706,27 @@ class TaskStore:
         content: str,
         invalidated_step_ids: list[str] | None = None,
     ) -> tuple[TaskRecord, TaskInstruction]:
-        """提交执行中补充要求（amend）或排队独立问题（queue），保证不混入当前计划（B4）。"""
+        """提交执行中补充要求（amend）或排队独立问题（queue），保证不混入当前计划（B4/R05/R06）。"""
         with self._locked():
             rec = self._read_record(task_id)
             if rec is None or rec.user_id != user_id:
                 raise TaskNotFoundError("任务不存在或不属于当前用户。")
+            normalized_content = content.strip()
             existing = next((i for i in rec.instructions if i.client_request_id == client_request_id), None)
             if existing is not None:
+                if existing.kind != kind or existing.content != normalized_content:
+                    raise TaskConflictError("相同指令请求编号对应的内容或类型不一致，已拒绝复用。")
                 return rec, existing
 
+            if rec.status in TASK_TERMINAL_STATUSES or rec.cancel_requested:
+                raise TaskConflictError(f"任务已处于终态 {rec.status}，请新开任务。")
             if kind == "amend":
                 if rec.budget.used_replans >= rec.budget.max_replans:
                     raise TaskConflictError(f"计划调整已达上限（{rec.budget.max_replans} 次），请新开任务或手动确认。")
                 rec.plan_version += 1
                 rec.budget.used_replans += 1
-                if content.strip() and content.strip() not in rec.active_requirements:
-                    rec.active_requirements.append(content.strip())
+                if normalized_content and normalized_content not in rec.active_requirements:
+                    rec.active_requirements.append(normalized_content)
                 affected: list[str] = []
                 if invalidated_step_ids:
                     affected = _collect_with_downstream(rec.steps, set(invalidated_step_ids))
@@ -466,15 +734,21 @@ class TaskStore:
                         if step.step_id in affected and step.status == STEP_STATUS_COMPLETED:
                             step.status = STEP_STATUS_INVALIDATED
                             step.updated_at = utc_now_iso()
+                # 计划或输入修订后，使尚未消费的旧确认票据全部失效（R05）
+                now_amend = utc_now_iso()
+                for ticket in rec.confirmations:
+                    if ticket.status == "pending":
+                        ticket.status = "invalidated"
+                        ticket.consumed_at = now_amend
                 rec.plan_change_notes.append(
-                    f"v{rec.plan_version} 追加要求：{content.strip()}（受影响步骤：{','.join(affected) or '下一步生效'}）"
+                    f"v{rec.plan_version} 追加要求：{normalized_content}（受影响步骤：{','.join(affected) or '下一步生效'}）"
                 )
 
             inst = TaskInstruction(
                 instruction_id=f"inst-{uuid.uuid4().hex[:12]}",
                 client_request_id=client_request_id,
                 kind=kind,
-                content=content.strip(),
+                content=normalized_content,
                 plan_version=rec.plan_version,
                 applied_at_step=(invalidated_step_ids[0] if invalidated_step_ids else None),
                 status="applied" if kind == "amend" else "pending",
@@ -485,6 +759,21 @@ class TaskStore:
             self._write_record(rec)
             return rec, inst
 
+    def advance_followup(self, task_id, user_id, instruction_id, before, after, answer=None):
+        with self._locked():
+            rec = self._read_record(task_id)
+            if rec is None or rec.user_id != user_id or rec.status != TASK_STATUS_COMPLETED:
+                return False
+            inst = next((i for i in rec.instructions if i.instruction_id == instruction_id), None)
+            if not inst or inst.kind != "queue" or inst.status != before:
+                return False
+            inst.status = after
+            inst.answer = answer
+            rec.version += 1
+            rec.updated_at = utc_now_iso()
+            self._write_record(rec)
+            return True
+
     def cancel_queued_instruction(self, task_id: str, *, user_id: str, instruction_id: str) -> TaskRecord:
         with self._locked():
             rec = self._read_record(task_id)
@@ -493,6 +782,8 @@ class TaskStore:
             inst = next((i for i in rec.instructions if i.instruction_id == instruction_id), None)
             if inst is None:
                 raise TaskStoreError("排队指令不存在。")
+            if inst.kind != "queue" or inst.status != "pending":
+                raise TaskConflictError("仅可取消尚未开始的排队问题。")
             inst.status = "cancelled"
             rec.version += 1
             rec.updated_at = utc_now_iso()
@@ -500,22 +791,32 @@ class TaskStore:
             return rec
 
     def prepare_step_retry(self, task_id: str, *, user_id: str, step_id: str) -> TaskRecord:
-        """保留前置有效步骤，仅重置失败步骤及其下游依赖以创建新运行尝试（2.4）。"""
+        """保留前置有效步骤，仅接受可重试的失败步骤，严禁复活取消/完成/运行中/待核实任务（R05）。"""
         with self._locked():
             rec = self._read_record(task_id)
             if rec is None or rec.user_id != user_id:
                 raise TaskNotFoundError("任务不存在或不属于当前用户。")
-            if not any(s.step_id == step_id for s in rec.steps):
+            if rec.cancel_requested or rec.status == TASK_STATUS_CANCELLED:
+                raise TaskConflictError("已取消的任务为不可逆终态，禁止通过步骤重试重新排队；请新建任务并关联原编号。")
+            if rec.status in {TASK_STATUS_COMPLETED, TASK_STATUS_RUNNING, TASK_STATUS_NEEDS_VERIFICATION, TASK_STATUS_WAITING_CONFIRMATION}:
+                raise TaskConflictError(f"任务当前状态为 {rec.status}，不允许直接重试步骤。")
+            target_step = next((s for s in rec.steps if s.step_id == step_id), None)
+            if target_step is None:
                 raise TaskStoreError(f"步骤 {step_id} 不存在。")
+            if target_step.status != STEP_STATUS_FAILED:
+                raise TaskConflictError(
+                    f"步骤 {step_id} 当前状态为 {target_step.status}，仅允许重试失败（failed）步骤。"
+                )
             affected = _collect_with_downstream(rec.steps, {step_id})
             for step in rec.steps:
                 if step.step_id in affected:
+                    if step.status == STEP_STATUS_NEEDS_VERIFICATION:
+                        raise TaskConflictError(f"下游步骤 {step.step_id} 结果待核实，禁止直接重试。")
                     step.status = STEP_STATUS_PENDING
                     step.error_message = None
                     step.updated_at = utc_now_iso()
             rec.status = TASK_STATUS_QUEUED
             rec.blocker = None
-            rec.cancel_requested = False
             rec.lease_owner = None
             rec.version += 1
             rec.updated_at = utc_now_iso()
@@ -546,9 +847,14 @@ class TaskStore:
                 args_hash=args_hash,
                 auth_scope=auth_scope,
                 summary=summary,
+                plan_version=rec.plan_version,
             )
             rec.confirmations.append(ticket)
+            rec.lease_token += 1
             rec.status = TASK_STATUS_WAITING_CONFIRMATION
+            if rec.attempts and not rec.attempts[-1].finished_at:
+                rec.attempts[-1].status = rec.status
+                rec.attempts[-1].finished_at = utc_now_iso()
             rec.blocker = f"等待确认：{summary}"
             rec.next_action = "确认后继续执行，取消则中止该操作"
             rec.lease_owner = None
@@ -567,8 +873,9 @@ class TaskStore:
         expected_target: str | None = None,
         expected_args_summary: dict[str, Any] | None = None,
         expected_auth_scope: str | None = None,
+        permission_ok: bool = True,
     ) -> tuple[ConfirmationTicket, bool]:
-        """单次消费确认票据：重复点击返回 (ticket, False)；对象/参数/权限变化使原确认失效（B5）。"""
+        """在同一原子锁内校验服务端状态、计划版本、权限与参数；取消终态绝不可反转（R05/B5）。"""
         with self._locked():
             rec = self._read_record(task_id)
             if rec is None or rec.user_id != user_id:
@@ -579,7 +886,29 @@ class TaskStore:
             if ticket.status != "pending":
                 return ticket, False
 
-            # 对象、参数或权限发生变化时使原确认失效
+            now = utc_now_iso()
+            # 1) 优先以服务端实际记录校验状态、取消标记与计划版本（绝不依赖客户端可选字段）
+            if (
+                rec.cancel_requested
+                or rec.status in TASK_TERMINAL_STATUSES
+                or rec.status != TASK_STATUS_WAITING_CONFIRMATION
+                or ticket.plan_version != rec.plan_version
+                or not permission_ok
+            ):
+                ticket.status = "invalidated"
+                ticket.consumed_at = now
+                if not rec.cancel_requested and rec.status not in TASK_TERMINAL_STATUSES:
+                    rec.blocker = (
+                        "权限已撤销，原确认已失效，已阻止执行。"
+                        if not permission_ok
+                        else "任务状态或计划版本已变更，原确认已失效。"
+                    )
+                rec.version += 1
+                rec.updated_at = now
+                self._write_record(rec)
+                return ticket, False
+
+            # 2) 对象、参数或权限范围发生变化时使原确认失效
             if expected_target is not None and ticket.target != expected_target:
                 ticket.status = "invalidated"
             elif expected_auth_scope is not None and ticket.auth_scope != expected_auth_scope:
@@ -592,19 +921,22 @@ class TaskStore:
                     ticket.status = "invalidated"
 
             if ticket.status == "invalidated":
-                ticket.consumed_at = utc_now_iso()
+                ticket.consumed_at = now
                 rec.blocker = "操作目标、参数或权限已变化，原确认已失效，需重新确认。"
                 rec.version += 1
-                rec.updated_at = utc_now_iso()
+                rec.updated_at = now
                 self._write_record(rec)
                 return ticket, False
 
             ticket.status = "confirmed" if approved else "rejected"
-            ticket.consumed_at = utc_now_iso()
+            ticket.consumed_at = now
             rec.status = TASK_STATUS_QUEUED if approved else TASK_STATUS_CANCELLED
+            if not approved:
+                rec.cancel_requested = True
+                rec.lease_token += 1
             rec.blocker = None if approved else "用户拒绝了待确认操作"
             rec.version += 1
-            rec.updated_at = utc_now_iso()
+            rec.updated_at = now
             self._write_record(rec)
             return ticket, True
 
@@ -616,7 +948,7 @@ class TaskStore:
             raise StaleWorkerError(f"任务已处于终态 {rec.status}，拒绝覆盖写回。")
         if rec.cancel_requested:
             raise StaleWorkerError("任务已请求取消，拒绝旧执行者继续写回。")
-        if rec.lease_token != lease_token:
+        if rec.lease_owner is None or rec.status != TASK_STATUS_RUNNING or rec.lease_token != lease_token:
             raise StaleWorkerError(f"执行租约已失效（请求={lease_token}，当前={rec.lease_token}），写回被拒绝。")
         return rec
 

@@ -53,6 +53,9 @@ export interface QueuedMessage {
 }
 
 interface SendOptions {
+  taskId?: string;
+  projectId?: string | null;
+  executionPreference?: "auto" | "single" | "team";
   appendUserMessage?: boolean;
   suppressUserMessage?: boolean;
   attachmentIdsOverride?: string[];
@@ -81,6 +84,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
   } = useSessionAttachments(userId, sessionId);
   const [queuedMessages, setQueuedMessages] = useState<Map<string, QueuedMessage>>(new Map());
   const [timeFilter, setTimeFilter] = useState<SessionTimeFilter>("all");
+  const [executionPreference, setExecutionPreference] = useState<"auto" | "single" | "team">("auto");
   const [isRunning, setIsRunning] = useState(false);
   const [localActiveSessions, setLocalActiveSessions] = useState<Map<string, LocalSessionEntry>>(new Map());
   const [completedSessionIds, setCompletedSessionIds] = useState<string[]>(
@@ -279,8 +283,13 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
       ...(sessionDetail?.messages ?? []),
       ...optimisticMessages.filter((message) => message.session_id === sessionId),
     ];
+    const effectivePreference = options.executionPreference ?? executionPreference;
     const request: AskRequest = options.requestOverride ?? {
       query: normalizedQuery,
+      client_request_id: crypto.randomUUID(),
+      ...(options.taskId ? { task_id: options.taskId } : {}),
+      ...(options.projectId ? { project_id: options.projectId } : {}),
+      ...(effectivePreference !== "auto" ? { execution_preference: effectivePreference } : {}),
       user_id: userId,
       session_id: sessionId,
       client_messages: history
@@ -385,6 +394,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     }
   }, [
     connections,
+    executionPreference,
     isRunning,
     optimisticMessages,
     optimisticTitle,
@@ -580,6 +590,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     });
   }, [
     connections,
+    executionPreference,
     isRunning,
     latestRunQuery.data?.items,
     latestRunQuery.isFetching,
@@ -620,6 +631,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     });
   }, [
     connections,
+    executionPreference,
     isRunning,
     latestRunQuery.isFetching,
     latestRunDetailQuery.data,
@@ -720,6 +732,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
         ? lastUserMessage.attachment_ids
         : (lastUserMessage.attachments ?? []).map((item) => item.id),
     };
+    if (!request.client_request_id || regenerate) request.client_request_id = crypto.randomUUID();
     // 重试保持原请求的附件和上下文，不消费输入框中新起草的附件。
     request.suppress_user_message = regenerate || Boolean(lastUserMessage.run_id)
       || Boolean(sessionDetail?.messages.some((message) => message.id === lastUserMessage.id));
@@ -994,6 +1007,10 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     optimisticTitle,
     detailError: detailQuery.error,
     artifacts: artifactsQuery.data?.items ?? [],
+    resumeTask: (taskId: string, projectId: string | null, inputs: string[]) =>
+      executeQuery("继续执行任务", { taskId, projectId, attachmentIdsOverride: inputs }),
+    executionPreference,
+    setExecutionPreference,
     sessionAttachments: attachmentsQuery.data?.items ?? [],
     pendingAttachments,
     queuedMessage,

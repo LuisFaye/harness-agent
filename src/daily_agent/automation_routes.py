@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from daily_agent.auth_dependencies import require_user
-from daily_agent.automation_executor import AutomationExecutor
+from daily_agent.automation_executor import AutomationExecutor, AutomationUnavailableError
 from daily_agent.automation_models import (
     AutomationTemplate,
     NOTIFY_ALWAYS,
@@ -32,11 +32,13 @@ class CreateAutomationRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     goal: str = Field(..., min_length=1, max_length=2000)
     template_id: str = Field("universal", max_length=64)
-    input_sources: list[str] = Field(default_factory=list)
+    input_sources: list[str] = Field(default_factory=list, description="按 A、B 顺序传两个当前用户的 xlsx 附件编号。月报执行必填，事件仅触发执行，不会替换输入。")
     acceptance_criteria: list[str] = Field(default_factory=list)
     allowed_tools: list[str] = Field(default_factory=list)
     required_permissions: list[str] = Field(default_factory=list)
     requires_confirmation: bool = False
+    operation_type: str = Field("read", description="read 或 write")
+    expects_artifact: bool = False
     rule: dict[str, Any] = Field(default_factory=dict)
     project_id: str | None = None
     enabled: bool = False
@@ -54,6 +56,7 @@ def register_automation_routes(
     require_user_dep: Callable[..., Any] = require_user,
     automation_store_factory: Callable[[], AutomationStore] | None = None,
     executor_factory: Callable[[], AutomationExecutor] | None = None,
+    task_store_factory: Callable[[], TaskStore] | None = None,
 ) -> None:
     def _store() -> AutomationStore:
         return automation_store_factory() if automation_store_factory else AutomationStore()
@@ -61,7 +64,14 @@ def register_automation_routes(
     def _executor() -> AutomationExecutor:
         if executor_factory:
             return executor_factory()
-        return AutomationExecutor(automation_store=_store(), task_store=TaskStore())
+        t_store = task_store_factory() if task_store_factory else TaskStore()
+        return AutomationExecutor(automation_store=_store(), task_store=t_store, runner_callback=None)
+
+    def _is_admin(user: Any) -> bool:
+        if bool(getattr(user, "is_owner", False)):
+            return True
+        role = str(getattr(user, "role", "") or "").lower()
+        return role in {"owner", "admin"}
 
     @app.post("/automations/preview", tags=["automations"], summary="自然语言定时预览与最近三次触发时间")
     def preview_automation(
@@ -104,6 +114,8 @@ def register_automation_routes(
                 allowed_tools=list(req.allowed_tools),
                 required_permissions=list(req.required_permissions),
                 requires_confirmation=req.requires_confirmation,
+                operation_type="write" if req.input_sources else req.operation_type,
+                expects_artifact=req.expects_artifact,
             )
             plan = _store().create_plan(
                 user_id=user.id,
@@ -138,11 +150,22 @@ def register_automation_routes(
             return _executor().trigger_manual(plan_id, user_id=user.id)
         except AutomationNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except AutomationUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": exc.code, "message": str(exc)},
+            ) from exc
 
     @app.post("/automations/events", tags=["automations"], summary="接收去重事件触发（如文件上传完成）")
     def trigger_automation_event(req: EventTriggerRequest, user=Depends(require_user_dep)) -> dict[str, Any]:
-        results = _executor().handle_event(user_id=user.id, event_type=req.event_type, event_id=req.event_id)
-        return {"triggered": len(results), "results": results}
+        try:
+            results = _executor().handle_event(user_id=user.id, event_type=req.event_type, event_id=req.event_id)
+            return {"triggered": len(results), "results": results}
+        except AutomationUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": exc.code, "message": str(exc)},
+            ) from exc
 
     @app.get("/automations/notifications", tags=["automations"], summary="获取站内通知中心列表")
     def list_automation_notifications(
@@ -175,7 +198,17 @@ def register_automation_routes(
         except (ValueError, AutomationStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.get("/automations/health", tags=["automations"], summary="自动化调度运行状态与积压排障快照")
+    @app.get("/automations/health", tags=["automations"], summary="自动化调度运行状态与积压排障快照（按身份过滤）")
     def get_automation_health(user=Depends(require_user_dep)) -> dict[str, Any]:
-        del user
-        return _store().get_health_snapshot()
+        is_admin = _is_admin(user)
+        exec_ready = False
+        try:
+            exec_ready = _executor().is_ready
+        except Exception:
+            exec_ready = False
+        return _store().get_health_snapshot(
+            user_id=getattr(user, "id", None),
+            is_admin=is_admin,
+            executor_ready=exec_ready,
+            scheduler_active=False,
+        )

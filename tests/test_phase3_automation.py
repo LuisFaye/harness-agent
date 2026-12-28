@@ -107,10 +107,18 @@ def test_c2_concurrent_scan_dedupe_catchup_latest_only_manual_preserves_schedule
         res_all = f1.result() + f2.result()
     assert len(res_all) == 1
 
-    # 2) 手动执行一次，不改变原计划的 next_run_at_utc（仍应为 12-02 01:00 UTC）
+    # 2) 手动执行一次（显式注入测试 runner），不改变原计划的 next_run_at_utc（仍应为 12-02 01:00 UTC）
     before_manual = store1.get_plan(plan.plan_id, user_id="u1").next_run_at_utc
     assert before_manual == "2026-12-02T01:00:00+00:00"
-    exec_svc = AutomationExecutor(automation_store=store1, task_store=TaskStore(root=task_root))
+    exec_svc = AutomationExecutor(
+        automation_store=store1,
+        task_store=TaskStore(root=task_root),
+        runner_callback=lambda pl, dlv, tid: ExecutionOutcome(
+            status="completed",
+            summary="显式测试执行器巡检完成",
+            content_hash="manual-check-ok",
+        ),
+    )
     manual_res = exec_svc.trigger_manual(plan.plan_id, user_id="u1", now_utc=datetime(2026, 12, 1, 5, 0, tzinfo=timezone.utc))
     assert manual_res["status"] == "completed"
     after_manual = store1.get_plan(plan.plan_id, user_id="u1").next_run_at_utc

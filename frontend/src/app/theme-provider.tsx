@@ -37,6 +37,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     root.classList.toggle("dark", resolvedTheme === "dark");
     root.dataset.theme = resolvedTheme;
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    window.localStorage.setItem("sb-agent-theme", theme);
   }, [resolvedTheme, theme]);
 
   const value = useMemo(

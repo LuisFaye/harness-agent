@@ -22,7 +22,7 @@ interface RunListPanelProps {
   hasPrevious: boolean;
   hasNext: boolean;
   onFilterChange: (filters: RunFilters) => void;
-  onApplyFilters: () => void;
+  onApplyFilters: (override?: Partial<RunFilters>) => void;
   onResetFilters: () => void;
   onSelect: (runId: string) => void;
   onPrevious: () => void;
@@ -56,9 +56,9 @@ export function RunListPanel({
   return (
     <aside
       aria-label="Agent 运行列表"
-      className="flex h-full min-h-0 flex-col overflow-hidden bg-card"
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-muted/20"
     >
-      <form className="grid gap-3 border-b border-border/75 bg-muted/15 p-3.5" onSubmit={submit}>
+      <form className="grid gap-3 border-b border-border/75 bg-background/40 p-3.5" onSubmit={submit}>
         <label className="grid gap-1 text-xs font-medium text-muted-foreground">
           搜索运行
           <span className="relative">
@@ -80,7 +80,11 @@ export function RunListPanel({
             状态
             <select
               className="h-9.5 rounded-xl border border-border/85 bg-background px-3 text-sm text-foreground shadow-2xs outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring/30"
-              onChange={(event) => onFilterChange({ ...filters, status: event.target.value })}
+              onChange={(event) => {
+                const nextStatus = event.target.value;
+                onFilterChange({ ...filters, status: nextStatus });
+                onApplyFilters({ status: nextStatus });
+              }}
               value={filters.status}
             >
               <option value="">全部状态</option>
@@ -138,9 +142,9 @@ export function RunListPanel({
             <button
               aria-selected={selected}
               className={cn(
-                "mb-1.5 grid min-h-26 w-full gap-1.5 rounded-xl border border-border/55 bg-background/50 px-3.5 py-3 text-left transition-all duration-150",
-                "hover:border-primary/25 hover:bg-card hover:shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                selected && "border-primary/35 bg-primary-soft/65 shadow-2xs",
+                "mb-1.5 grid min-h-24 w-full gap-1.5 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 active:scale-[0.99]",
+                "border-border/65 bg-card/85 hover:border-primary/30 hover:bg-card hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                selected && "border-primary/40 bg-card shadow-xs ring-1 ring-primary/15",
               )}
               key={item.run_id}
               onClick={() => onSelect(item.run_id)}

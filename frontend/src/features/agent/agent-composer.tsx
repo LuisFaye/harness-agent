@@ -8,11 +8,13 @@ import {
   Paperclip,
   RotateCcw,
   Square,
+  Upload,
   X,
 } from "lucide-react";
 import {
   type ChangeEvent,
   type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   useEffect,
@@ -45,6 +47,10 @@ interface AgentComposerProps {
   suggestedPrompt?: { text: string; revision: number } | null;
   sessionId: string;
   pendingAttachments: PendingAttachment[];
+  executionPreference?: "auto" | "single" | "team";
+  teamCollaborationAvailable?: boolean;
+  teamDisabledReason?: string | null;
+  onExecutionPreferenceChange?: (pref: "auto" | "single" | "team") => void;
   contextObservation?: Record<string, unknown> | null;
   latestRunUsage?: RunUsage | null;
   queuedMessage?: QueuedMessage | null;
@@ -52,6 +58,9 @@ interface AgentComposerProps {
   isUploading: boolean;
   isStopping?: boolean;
   uploadNotice?: string | null;
+  waitingConfirmation?: boolean;
+  onConfirm?: () => void;
+  onCancelConfirmation?: () => void;
   onRetryAttachment?: (localId: string) => Promise<void>;
   onCancelUpload?: (localId: string) => void;
   onQueuedEditingChange?: (editing: boolean) => void;
@@ -68,6 +77,10 @@ export function AgentComposer({
   suggestedPrompt,
   sessionId,
   pendingAttachments,
+  executionPreference = "auto",
+  teamCollaborationAvailable = true,
+  teamDisabledReason = null,
+  onExecutionPreferenceChange,
   contextObservation = null,
   latestRunUsage = null,
   queuedMessage = null,
@@ -75,6 +88,9 @@ export function AgentComposer({
   isUploading,
   isStopping = false,
   uploadNotice = null,
+  waitingConfirmation = false,
+  onConfirm,
+  onCancelConfirmation,
   onRetryAttachment = async () => {},
   onCancelUpload = () => {},
   onQueuedEditingChange = () => {},
@@ -88,6 +104,8 @@ export function AgentComposer({
   const { user } = useAuth();
   const [draft, setDraft] = useState("");
   const [cursorPosition, setCursorPosition] = useState(0);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
   const composingRef = useRef(false);
   const consumedSuggestionRef = useRef<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -108,6 +126,19 @@ export function AgentComposer({
     }
     setCursorPosition(0);
   }, [storageKey]);
+
+  // 输入框随内容平滑自动增高，超过 180px 后转为内部滚动
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
+    }
+    textarea.style.height = "auto";
+    const nextHeight = Math.min(textarea.scrollHeight, 180);
+    if (nextHeight > 0) {
+      textarea.style.height = `${nextHeight}px`;
+    }
+  }, [draft]);
 
   useEffect(() => {
     if (!suggestedPrompt || consumedSuggestionRef.current === suggestedPrompt.revision) return;
@@ -194,24 +225,86 @@ export function AgentComposer({
     void onUpload(files);
   }
 
+  function hasFilePayload(event: DragEvent) {
+    return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  }
+
+  function handleDragEnter(event: DragEvent) {
+    if (!hasFilePayload(event)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  }
+
+  function handleDragOver(event: DragEvent) {
+    if (!hasFilePayload(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  function handleDragLeave(event: DragEvent) {
+    if (!hasFilePayload(event)) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  }
+
+  function handleDrop(event: DragEvent) {
+    if (!hasFilePayload(event)) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length) {
+      void onUpload(files);
+    }
+  }
+
   return (
     <div
       className={cn(
         "conversation-composer shrink-0",
-        isWelcome ? "mx-auto w-full max-w-[660px] pb-4" : "px-4 pt-1 pb-2 sm:px-6",
+        isWelcome ? "mx-auto w-full pb-2" : "is-dock px-4 pt-1 pb-2.5 sm:px-6",
       )}
     >
       <label className="sr-only" htmlFor="agent-message">
         发送给 SB Agent
       </label>
-      <div className="relative">
+      <div
+        className="relative"
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
         <PromptInput
           className={cn(
-            "composer-shadow relative focus-within:border-sky-400/60 focus-within:ring-2 focus-within:ring-sky-400/15",
-            isWelcome ? "rounded-2xl p-3 sm:p-3.5" : "rounded-2xl px-3 py-2",
+            "composer-shadow relative",
+            isWelcome ? "rounded-[20px] p-3.5 sm:p-4" : "rounded-[20px] px-3.5 py-2.5",
+            isDraggingFiles && "border-primary/60 ring-3 ring-primary/15",
           )}
           onSubmit={submit}
         >
+          {isDraggingFiles ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-1.5 z-30 flex items-center justify-center gap-2 rounded-[15px] border border-dashed border-primary/50 bg-primary/8 text-xs font-medium text-primary backdrop-blur-xs"
+            >
+              <Upload className="size-4" />
+              <span>释放以上传附件</span>
+            </div>
+          ) : null}
+          {waitingConfirmation ? (
+            <div
+              className="mx-1 my-1 flex items-center gap-2 border-b border-border/50 pb-1.5 pt-0.5 text-xs text-muted-foreground"
+              role="status"
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-amber-500 animate-pulse" />
+              <span className="truncate">请先在上方对话区确认或取消高风险操作后继续。</span>
+            </div>
+          ) : null}
           {queuedMessage ? (
             <QueuedMessageCard
               key={queuedMessage.id}
@@ -354,9 +447,51 @@ export function AgentComposer({
                 contextObservation={contextObservation}
                 usage={latestRunUsage}
               />
+              {onExecutionPreferenceChange ? (
+                <div
+                  aria-label="执行模式选择"
+                  className="ml-1 inline-flex items-center rounded-lg border border-border/75 bg-muted/35 p-0.5 text-[10.5px]"
+                  role="group"
+                >
+                  {(
+                    [
+                      ["auto", "自动"],
+                      ["single", "单智能体"],
+                      ["team", "协作核对"],
+                    ] as const
+                  ).map(([value, label]) => {
+                    const disabled = value === "team" && !teamCollaborationAvailable;
+                    const active = executionPreference === value;
+                    return (
+                      <button
+                        aria-pressed={active}
+                        className={cn(
+                          "rounded-md px-2 py-0.5 font-medium transition-colors",
+                          active
+                            ? "bg-background text-primary shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground",
+                          disabled && "cursor-not-allowed opacity-45",
+                        )}
+                        disabled={disabled}
+                        key={value}
+                        onClick={() => onExecutionPreferenceChange(value)}
+                        title={disabled ? (teamDisabledReason || "当前服务不支持多成员协作") : undefined}
+                        type="button"
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </PromptInputTools>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2">
+              {!isRunning && !queuedMessage ? (
+                <span className="hidden select-none text-[11px] text-muted-foreground/55 sm:inline">
+                  Enter 发送 · Shift+Enter 换行
+                </span>
+              ) : null}
               {isRunning ? (
                 <div className="flex items-center gap-1.5">
                   <Button aria-label={isStopping ? "正在停止当前任务" : "停止当前任务"} disabled={isStopping} onClick={() => void onStop()} size="sm" type="button" variant="outline">
@@ -385,12 +520,18 @@ export function AgentComposer({
                 <Button
                   aria-label="发送消息"
                   title="发送消息 (Enter)"
-                  className="size-7.5 rounded-full p-0"
+                  className={cn(
+                    "size-8 rounded-full p-0 transition-all duration-150",
+                    canSend
+                      ? "bg-foreground text-background shadow-xs hover:bg-foreground/90"
+                      : "bg-muted text-muted-foreground shadow-none",
+                  )}
                   disabled={!canSend}
                   size="icon-sm"
                   type="submit"
+                  variant="ghost"
                 >
-                  <ArrowUp aria-hidden="true" className="size-3.5" />
+                  <ArrowUp aria-hidden="true" className="size-4 stroke-[2.2]" />
                 </Button>
               )}
             </div>

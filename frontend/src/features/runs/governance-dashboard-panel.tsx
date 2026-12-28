@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Coins, Cpu, Layers, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertCircle, CheckCircle2, Coins, Cpu, Layers, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { getGovernanceDashboard } from "@/lib/api/governance";
 
 export function GovernanceDashboardPanel() {
@@ -10,45 +11,90 @@ export function GovernanceDashboardPanel() {
     retry: false,
   });
 
-  if (!query.data) {
-    return null;
+  if (query.isPending) {
+    return (
+      <section
+        aria-label="质量与费用治理看板"
+        className="mt-4 rounded-2xl border border-border bg-card/80 px-4 py-3 text-xs text-muted-foreground shadow-2xs"
+        role="status"
+      >
+        正在加载质量与费用治理看板...
+      </section>
+    );
+  }
+
+  if (query.isError) {
+    const errMsg = query.error instanceof Error ? query.error.message : "无法读取治理看板数据";
+    return (
+      <section
+        aria-label="质量与费用治理看板"
+        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-xs text-destructive"
+        role="alert"
+      >
+        <div className="flex items-center gap-2">
+          <AlertCircle className="size-4 shrink-0" />
+          <span>质量与费用治理看板加载失败：{errMsg}</span>
+        </div>
+        <Button
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <RefreshCw aria-hidden="true" className={query.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+          重试
+        </Button>
+      </section>
+    );
   }
 
   const data = query.data;
-  const pct = `${Math.round(data.completion_rate * 100)}%`;
+  if (!data) {
+    return null;
+  }
+
+  const pct = data.total_tasks > 0 ? `${Math.round(data.completion_rate * 100)}%` : "暂无任务";
+  const tokenLabel =
+    data.tokens_status === "unknown" && data.total_tokens === 0
+      ? "用量未知 (unknown)"
+      : `${data.total_tokens.toLocaleString()} tok`;
   const costLabel =
     typeof data.estimated_cost_usd === "number"
       ? `$${data.estimated_cost_usd.toFixed(4)}`
       : "费用未知 (unknown)";
   const failureEntries = Object.entries(data.failure_stage_breakdown);
+  const scopeLabel =
+    data.scope_description ??
+    (data.scope === "all_users_admin" ? "管理员全量聚合" : "仅本人已授权记录");
 
   return (
     <section
       aria-label="质量与费用治理看板"
-      className="mt-4 rounded-2xl border border-[#1d8cf8]/22 bg-gradient-to-r from-[#1d8cf8]/[0.07] via-white/80 to-sky-50/50 p-3.5 shadow-[0_10px_28px_-20px_rgba(29,140,248,0.45)] backdrop-blur-xl dark:from-[#1d8cf8]/14 dark:via-slate-900/75 dark:to-sky-950/30"
+      className="mt-4 rounded-2xl border border-border bg-muted/35 p-3 shadow-2xs"
     >
       <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         <StatPill
-          icon={<CheckCircle2 className="size-4 text-emerald-600" />}
+          icon={<CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />}
           label={`任务完成率 (${data.completed_tasks}/${data.total_tasks})`}
           value={pct}
         />
         <StatPill
-          icon={<Coins className="size-4 text-[#1d8cf8]" />}
+          icon={<Coins className="size-4 text-primary" />}
           label="累计用量 / 估算费用"
-          value={`${data.total_tokens.toLocaleString()} tok · ${costLabel}`}
+          value={`${tokenLabel} · ${costLabel}`}
         />
         <StatPill
-          icon={<Layers className="size-4 text-sky-600" />}
+          icon={<Layers className="size-4 text-sky-600 dark:text-sky-400" />}
           label="默认执行模式"
           value={data.parallel_mode_default === "single_agent" ? "单 Agent 默认（受控并行待试点）" : data.parallel_mode_default}
         />
         <StatPill
           icon={
             data.isolation.shell_git_exposed ? (
-              <ShieldCheck className="size-4 text-emerald-600" />
+              <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <ShieldAlert className="size-4 text-amber-600" />
+              <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
             )
           }
           label={`隔离边界 (${data.isolation.os_name})`}
@@ -56,11 +102,16 @@ export function GovernanceDashboardPanel() {
         />
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
-          <Cpu className="size-3.5 text-[#1d8cf8]" />
-          视图范围：{data.scope === "all_users_admin" ? "管理员全量聚合" : "仅本人已授权记录"} · {data.isolation.reason}
+          <Cpu className="size-3.5 text-primary/80" />
+          视图范围：{scopeLabel}（统计窗口：全量历史） · {data.isolation.reason}
         </span>
+        {data.total_tasks === 0 ? (
+          <span className="rounded-full border border-border/70 bg-background/70 px-2 py-0.5 text-[10px]">
+            当前范围暂无任务记录
+          </span>
+        ) : null}
         {failureEntries.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {failureEntries.map(([stage, count]) => (
@@ -88,11 +139,11 @@ function StatPill({
   value: string;
 }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-white/75 bg-white/72 px-3 py-2 backdrop-blur-md dark:border-slate-700/50 dark:bg-slate-900/65">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#1d8cf8]/[0.08]">{icon}</span>
+    <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-card/90 px-3 py-2.5 shadow-2xs">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border/70 bg-background/85 shadow-2xs">{icon}</span>
       <div className="min-w-0">
         <div className="truncate text-[11px] text-muted-foreground">{label}</div>
-        <div className="truncate text-xs font-semibold tracking-tight">{value}</div>
+        <div className="truncate text-xs font-semibold tracking-tight text-foreground tabular-nums">{value}</div>
       </div>
     </div>
   );

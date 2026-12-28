@@ -87,22 +87,10 @@ class ModelPoolRouter:
         budget_warn_ratio: float = 0.8,
         optional_operation: bool = False,
     ) -> RoutingDecision:
-        # 1) 待确认状态收到“继续”：绝不快答，必须续接原任务（D5）
-        if has_pending_confirmation:
-            dec = RoutingDecision(
-                action="resume_pending_task",
-                selected_model_id=self.default_model().model_id,
-                recommended_model_id=self.default_model().model_id,
-                reason="存在待确认动作，禁止快答或新建流程，直接续接原任务。",
-                shadow_mode=shadow_mode,
-            )
-            self._log(dec)
-            return dec
-
         # 2) 预算检查：接近上限先提示，达到上限时暂停可选操作并保留进度（D5）
         budget_warning: str | None = None
-        if budget_limit_usd is not None and budget_limit_usd > 0:
-            ratio = budget_spent_usd / budget_limit_usd
+        if budget_limit_usd is not None:
+            ratio = budget_spent_usd / budget_limit_usd if budget_limit_usd > 0 else 1.0
             if ratio >= 1.0:
                 dec = RoutingDecision(
                     action="pause_budget_exceeded",
@@ -124,6 +112,17 @@ class ModelPoolRouter:
             return True
 
         healthy_scoped = [m for m in self.models if m.healthy and scope_compatible(m)]
+
+        if not healthy_scoped:
+            dec = RoutingDecision("no_compatible_model", None, None, "没有满足数据范围的健康模型。")
+            self._log(dec)
+            return dec
+        if has_pending_confirmation and not has_image:
+            model = next((m for m in healthy_scoped if m.is_default), healthy_scoped[0])
+            dec = RoutingDecision("resume_pending_task", model.model_id, model.model_id,
+                                  "续接原确认任务。", budget_warning=budget_warning)
+            self._log(dec)
+            return dec
 
         # 4) 视觉任务路由：必须选 supports_vision=True，否则明确提示限制（D5）
         if has_image or purpose == "vision":

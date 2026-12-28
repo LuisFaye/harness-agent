@@ -1,0 +1,148 @@
+"""HTTP 对话的请求级运行配置。授权和工具列表不跨请求共享。"""
+from __future__ import annotations
+
+from typing import Any
+import math
+
+from daily_agent.config import load_config_file
+from daily_agent.deep_file_reader import DeepFileReader
+from daily_agent.errors import MissingConfigError
+from daily_agent.model_provider import model_supports_vision
+from daily_agent.model_router import ModelPoolEntry, ModelPoolRouter
+from daily_agent.s4_tool_retrieval import DynamicToolSelector, ToolCatalogEntry
+from daily_agent.tool_governance import ToolGovernanceManager
+from daily_agent.tool_registry import ToolRegistry
+
+
+def model_pool(settings, config):
+    # 备用模型只继承当前连接，不能指定新的服务地址或密钥。
+    others = config.get("fallback_models", [])
+    names = [settings.model_id]
+    if isinstance(others, list):
+        names.extend(x.strip() for x in others if isinstance(x, str) and x.strip())
+    return ModelPoolRouter([
+        ModelPoolEntry(name, settings.model_provider, supports_vision=model_supports_vision(name),
+                       is_default=i == 0, priority=i)
+        for i, name in enumerate(dict.fromkeys(names))
+    ])
+
+
+def attachment_tools(service, user_id, session_id, ids):
+    if not ids:
+        return []
+    allowed = frozenset(ids)
+    reader = DeepFileReader(attachment_service=service)
+
+    def check(file_id):
+        if file_id not in allowed:
+            raise PermissionError("附件不属于本轮输入")
+        service.get(file_id, user_id=user_id, session_id=session_id)
+
+    def attachment_outline(file_id: str) -> dict:
+        """获取当前附件 PDF 页数、Excel 工作表清单和版本 file_version，深读前先调用。"""
+        check(file_id)
+        return reader.inspect_outline(file_id, user_id=user_id)
+
+    def attachment_read(file_id: str, file_version: str, start: int, end: int, sheet: str = "") -> dict:
+        """按范围补读 PDF 页或 Excel 工作表行。从 1 开始，读表时必须给出 sheet 名称。"""
+        check(file_id)
+        if start < 1 or end < start or end - start >= (500 if sheet else 20):
+            raise ValueError("每次最多读取 500 行或 20 页。")
+        if sheet:
+            return reader.read_excel_range(file_id, user_id=user_id, file_version=file_version,
+                                           sheet_name=sheet, start_row=start, end_row=end)
+        return reader.read_pdf_pages(file_id, user_id=user_id, file_version=file_version,
+                                     start_page=start, end_page=end)
+
+    def attachment_aggregate(file_id: str, file_version: str, column: str) -> dict:
+        """对 Excel 全部工作表逐行汇总指定金额列并复核合计。"""
+        check(file_id)
+        return reader.aggregate_excel_full(file_id, user_id=user_id, file_version=file_version,
+                                          value_column_name=column)
+
+    return [attachment_outline, attachment_read, attachment_aggregate]
+
+
+class TurnGovernance(ToolGovernanceManager):
+    def __init__(self, shared, projects, user_id, project_id):
+        super().__init__()
+        self.shared = shared
+        self.projects = projects
+        self.user_id = user_id
+        self.project_id = project_id
+        self.names = set()
+
+    def _record_audit(self, **kwargs):
+        self.shared._record_audit(**kwargs)
+
+    def effective_allowed_tools(self, *, user_id, project_id, task_id):
+        if (user_id, project_id) != (self.user_id, self.project_id):
+            return set()
+        allowed = self.shared.restrict_registered(self.names, user_id, project_id, task_id)
+        try:
+            definitions = ToolRegistry().list_tools()
+            permitted = None
+            if project_id:
+                project = self.projects.get_project(project_id, user_id=user_id)
+                if project.allowed_tools:
+                    permitted = set(project.allowed_tools)
+            aliases = {}
+            for entry in definitions:
+                aliases.setdefault(entry.name, set()).add(entry.tool_id)
+                if not entry.enabled:
+                    allowed.discard(entry.name)
+            if permitted is not None:
+                allowed = {name for name in allowed if name in permitted or
+                           (aliases.get(name) and aliases[name] <= permitted)}
+            return allowed
+        except Exception:
+            return set()
+
+    def bind(self, tools, selector, permissions):
+        self.names = set(tools)
+        permissions.clear()
+        permissions.update(self.effective_allowed_tools(user_id=self.user_id, project_id=self.project_id, task_id=None))
+        for name, tool in tools.items():
+            if name in permissions:
+                desc = getattr(tool, "description", "") or getattr(tool, "__doc__", "") or name
+                selector.register(ToolCatalogEntry(name, name, desc, required_permissions=(name,)))
+
+
+class ChatTurn:
+    def __init__(self, runtime, user_id, session_id, project_id, attachment_ids):
+        projects, attachments, manager, settings = runtime
+        self.project_store = projects
+        self.project_id = project_id
+        self.governance = TurnGovernance(manager, projects, user_id, project_id)
+        self.config = load_config_file().get("model", {})
+        self.router = model_pool(settings, self.config)
+        self.tools = attachment_tools(attachments, user_id, session_id, attachment_ids)
+        self.audit: dict[str, Any] = {}
+
+    def options(self, *, images=False, pending=False, fast=False):
+        if self.project_id:
+            self.project_store.get_project(self.project_id, user_id=self.governance.user_id)
+        limit = self.config.get("budget_limit_usd")
+        spent = self.config.get("budget_spent_usd")
+        if any(type(x) not in (int, float) or not math.isfinite(x) or x < 0
+               for x in (spent, limit) if x is not None):
+            raise MissingConfigError("服务端费用配置无效。")
+        if limit is not None and spent is None:
+            raise MissingConfigError("已配置费用限制，但缺少服务端用量记录。")
+        opts = dict(project_store=self.project_store, project_id=self.project_id,
+                    model_router=self.router, budget_limit_usd=limit, budget_spent_usd=spent or 0)
+        if not fast:
+            opts.update(governance_manager=self.governance, tool_selector=DynamicToolSelector(),
+                        user_permissions=set(), has_image=images, has_pending_confirmation=pending,
+                        extra_tools=self.tools)
+        return opts
+
+    def fallback(self, images):
+        failed = self.audit.get("selected_model_id") or self.router.default_model().model_id
+        choice = self.router.select_fallback_on_timeout(failed_model_id=failed, has_image=images)
+        if not choice.selected_model_id or choice.selected_model_id == failed:
+            return False
+        self.router = ModelPoolRouter([m for m in self.router.models if m.model_id == choice.selected_model_id])
+        self.audit["switched_from"] = failed
+        return True
+

@@ -2,6 +2,11 @@ import { Download, Share2, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { createSessionShare } from "@/features/sharing/sharing-api";
 import { ApiError } from "@/lib/api/client";
 import type { ConversationMessage } from "@/lib/api/schemas";
@@ -112,45 +117,59 @@ export function AgentSessionActions({
             className={cn("size-4", isFavorite && "fill-current")}
           />
         </Button>
-        <Button
-          aria-expanded={shareOpen}
-          aria-label="分享会话给成员"
-          className="text-muted-foreground"
-          disabled={!hasMessages}
-          onClick={() => setShareOpen((current) => !current)}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Share2 aria-hidden="true" className="size-4" />
-        </Button>
+        <Popover open={shareOpen} onOpenChange={setShareOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                aria-label="分享会话给成员"
+                className="text-muted-foreground"
+                disabled={!hasMessages}
+                size="icon-sm"
+                title="分享会话给成员"
+                variant="ghost"
+              />
+            }
+          >
+            <Share2 aria-hidden="true" className="size-4" />
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            className="w-76 rounded-2xl border border-border bg-popover p-4 shadow-xl"
+            side="bottom"
+            sideOffset={6}
+          >
+            <form onSubmit={shareSession}>
+              <label className="text-xs font-semibold text-foreground" htmlFor="share-recipient-email">接收成员邮箱</label>
+              <input
+                autoFocus
+                className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none transition-shadow focus:border-ring focus:ring-2 focus:ring-ring/25"
+                id="share-recipient-email"
+                onChange={(event) => setRecipientEmail(event.target.value)}
+                placeholder="friend@example.com"
+                required
+                type="email"
+                value={recipientEmail}
+              />
+              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">对方只能查看消息和产物；继续对话时会复制到自己的空间。</p>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <Button onClick={() => setShareOpen(false)} size="sm" type="button" variant="ghost">取消</Button>
+                <Button disabled={sharing || !recipientEmail.trim()} size="sm" type="submit">确认只读分享</Button>
+              </div>
+            </form>
+          </PopoverContent>
+        </Popover>
         <Button
           aria-label="导出会话 Markdown"
           className="text-muted-foreground"
           disabled={!hasMessages}
           onClick={exportSessionMarkdown}
           size="icon-sm"
+          title="导出会话 Markdown"
           variant="ghost"
         >
           <Download aria-hidden="true" className="size-4" />
         </Button>
       </div>
-      {shareOpen ? (
-        <form className="absolute top-full right-0 z-30 mt-2 w-76 rounded-2xl border border-border bg-popover p-4 shadow-xl" onSubmit={shareSession}>
-          <label className="text-xs font-semibold text-foreground" htmlFor="share-recipient-email">接收成员邮箱</label>
-          <input
-            autoFocus
-            className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none transition-shadow focus:border-ring focus:ring-2 focus:ring-ring/25"
-            id="share-recipient-email"
-            onChange={(event) => setRecipientEmail(event.target.value)}
-            placeholder="friend@example.com"
-            required
-            type="email"
-            value={recipientEmail}
-          />
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">对方只能查看消息和产物；继续对话时会复制到自己的空间。</p>
-          <Button className="mt-3 w-full" disabled={sharing} size="sm" type="submit">确认只读分享</Button>
-        </form>
-      ) : null}
       <p
         aria-live="polite"
         className={cn(

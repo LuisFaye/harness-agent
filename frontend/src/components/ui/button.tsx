@@ -9,15 +9,15 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "liquid-glass-cta text-white font-semibold",
+          "liquid-glass-cta text-white font-medium",
         outline:
-          "liquid-glass-pill text-foreground hover:border-primary/35 hover:bg-white/95 hover:text-primary aria-expanded:bg-white/95 dark:bg-card/80 dark:hover:bg-muted",
+          "liquid-glass-pill text-foreground hover:border-foreground/15 hover:bg-white hover:text-foreground aria-expanded:bg-white dark:hover:border-white/18 dark:hover:bg-slate-800/80",
         secondary:
-          "border-white/75 bg-secondary text-secondary-foreground shadow-2xs hover:bg-white/85 aria-expanded:bg-secondary",
+          "border-border/80 bg-secondary text-secondary-foreground shadow-2xs hover:bg-secondary/90 aria-expanded:bg-secondary",
         ghost:
-          "hover:bg-white/65 hover:text-foreground aria-expanded:bg-white/70 dark:hover:bg-muted/50",
+          "hover:bg-foreground/[0.045] hover:text-foreground aria-expanded:bg-foreground/[0.06] dark:hover:bg-white/[0.06]",
         destructive:
-          "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/18 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+          "border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/16 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

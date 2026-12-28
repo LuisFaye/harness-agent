@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -8,18 +8,38 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
+  History,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  deliverableVersionDownloadUrl,
+  diffDeliverableVersions,
+  listDeliverableVersions,
+  rollbackDeliverableVersion,
+} from "@/lib/api/deliverables";
 import type { Artifact } from "@/lib/api/schemas";
 import { cn } from "@/lib/utils";
 import { artifactDownloadHref, artifactPreviewKind, formatArtifactDate, formatArtifactSize, suffixLabel } from "./artifact-format";
 import { ArtifactPreviewDialog } from "./artifact-preview-dialog";
+import {
+  type DeliverableDiffSummary,
+  type DeliverableVersionItem,
+  DeliverableVersionDrawer,
+} from "./deliverable-version-drawer";
 
-export function ArtifactCard({ artifact }: { artifact: Artifact }) {
+export function ArtifactCard({
+  artifact,
+  deliverableId,
+}: {
+  artifact: Artifact;
+  deliverableId?: string | undefined;
+}) {
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const resolvedDeliverableId = deliverableId ?? artifact.deliverable_id ?? `deliv-${artifact.session_id}-${artifact.artifact_id}`;
   const previewKind = artifactPreviewKind(artifact.suffix);
   const canPreview = previewKind !== "none";
   const suffix = artifact.suffix.toLowerCase().replace(/^\./, "");
@@ -44,12 +64,12 @@ export function ArtifactCard({ artifact }: { artifact: Artifact }) {
   return (
     <li
       className={cn(
-        "artifact-tile group/artifact min-w-0 rounded-2xl border px-3.5 py-2.5 shadow-xs backdrop-blur-md transition-all",
+        "artifact-tile group/artifact min-w-0 rounded-2xl px-3.5 py-2.5 transition-all",
         hasFailedValidation
           ? "border-rose-500/35 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-950/25"
           : hasWarningValidation
             ? "border-amber-500/35 bg-amber-50/65 dark:border-amber-500/30 dark:bg-amber-950/20"
-            : "border-white/80 bg-white/75 hover:border-primary/35 hover:bg-white/90 hover:shadow-md hover:shadow-sky-500/8 dark:border-slate-700/55 dark:bg-slate-900/65 dark:hover:bg-slate-900/85",
+            : "",
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
@@ -98,6 +118,18 @@ export function ArtifactCard({ artifact }: { artifact: Artifact }) {
               <Eye aria-hidden="true" className="size-3.5" />
             </Button>
           ) : null}
+          <Button
+            aria-expanded={versionsOpen}
+            aria-label={`版本历史 ${artifact.filename}`}
+            className="size-7.5 rounded-xl text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary"
+            onClick={() => setVersionsOpen((v) => !v)}
+            size="icon-xs"
+            title={`版本历史 ${artifact.filename}`}
+            type="button"
+            variant={versionsOpen ? "secondary" : "ghost"}
+          >
+            <History aria-hidden="true" className="size-3.5" />
+          </Button>
           <a
             aria-label={`下载 ${artifact.filename}`}
             className="grid size-7.5 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -194,6 +226,109 @@ export function ArtifactCard({ artifact }: { artifact: Artifact }) {
       {canPreview ? (
         <ArtifactPreviewDialog artifact={artifact} onOpenChange={setPreviewOpen} open={previewOpen} />
       ) : null}
+      {versionsOpen ? (
+        <ArtifactVersionsSection
+          deliverableId={resolvedDeliverableId}
+          filename={artifact.filename}
+        />
+      ) : null}
     </li>
+  );
+}
+
+function ArtifactVersionsSection({
+  deliverableId,
+  filename,
+}: {
+  deliverableId: string;
+  filename: string;
+}) {
+  const [versions, setVersions] = useState<DeliverableVersionItem[]>([]);
+  const [diff, setDiff] = useState<DeliverableDiffSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [rollingBack, setRollingBack] = useState(false);
+
+  const loadVersions = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await listDeliverableVersions(deliverableId);
+      setVersions(res.items);
+      if (res.items.length >= 2) {
+        const prev = res.items[res.items.length - 2]!.version;
+        const latest = res.items[res.items.length - 1]!.version;
+        try {
+          setDiff(await diffDeliverableVersions(deliverableId, prev, latest));
+        } catch (err) {
+          setDiff(null);
+          setActionError(err instanceof Error ? err.message : "版本对比失败");
+        }
+      } else {
+        setDiff(null);
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "请稍后重试");
+    } finally {
+      setLoading(false);
+    }
+  }, [deliverableId]);
+
+  useEffect(() => {
+    void loadVersions();
+  }, [loadVersions]);
+
+  async function handleRollback(targetVersion: number) {
+    if (rollingBack) return;
+    setRollingBack(true);
+    setActionError(null);
+    try {
+      await rollbackDeliverableVersion(deliverableId, targetVersion);
+      await loadVersions();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "版本回退失败");
+    } finally {
+      setRollingBack(false);
+    }
+  }
+
+  return (
+    <div className="mt-2.5">
+      {loading ? (
+        <p className="rounded-xl border border-border/60 bg-background/70 px-3 py-2 text-xs text-muted-foreground" role="status">
+          正在加载版本历史...
+        </p>
+      ) : loadError ? (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-xs text-rose-700 dark:text-rose-200" role="alert">
+          版本历史加载失败：{loadError}
+        </p>
+      ) : versions.length === 0 ? (
+        <p className="rounded-xl border border-border/60 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+          暂无历史版本记录。
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {actionError ? (
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-xs text-rose-700 dark:text-rose-200" role="alert">
+              {actionError}
+            </p>
+          ) : null}
+          <DeliverableVersionDrawer
+            diff={diff}
+            onDownload={(ver) => {
+              const url = deliverableVersionDownloadUrl(deliverableId, ver);
+              const link = document.createElement("a");
+              link.download = versions.find((item) => item.version === ver)?.filename ?? filename;
+              link.href = url;
+              link.click();
+            }}
+            onRollback={(ver) => void handleRollback(ver)}
+            title={filename}
+            versions={versions}
+          />
+        </div>
+      )}
+    </div>
   );
 }

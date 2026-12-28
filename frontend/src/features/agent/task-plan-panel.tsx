@@ -1,10 +1,12 @@
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Circle,
   Clock,
+  FileSearch,
   Layers,
   ListPlus,
   LoaderCircle,
@@ -18,18 +20,22 @@ import {
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import type { TaskRecord, TaskStepRecord } from "@/lib/api/tasks";
+import type { TaskMemberSummary, TaskRecord, TaskStepRecord } from "@/lib/api/tasks";
 import { cn } from "@/lib/utils";
 
 interface TaskPlanPanelProps {
   task: TaskRecord;
   defaultOpen?: boolean;
   pendingAction?: boolean;
+  actionError?: string | null | undefined;
   onAmend?: (content: string) => void;
   onQueue?: (content: string) => void;
   onCancelQueued?: (instructionId: string) => void;
   onRetryStep?: (stepId: string) => void;
   onStopTask?: () => void;
+  onDecideConfirmation?: (confirmationId: string, approved: boolean) => void;
+  onInspectMember?: (memberRunId: string) => void;
+  onCancelMember?: (memberRunId: string) => void;
 }
 
 const TASK_STATUS_META: Record<string, { label: string; className: string }> = {
@@ -48,21 +54,39 @@ export function TaskPlanPanel({
   task,
   defaultOpen = true,
   pendingAction = false,
+  actionError = null,
   onAmend,
   onQueue,
   onCancelQueued,
   onRetryStep,
   onStopTask,
+  onDecideConfirmation,
+  onInspectMember,
+  onCancelMember,
 }: TaskPlanPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [inputMode, setInputMode] = useState<"amend" | "queue">("amend");
   const [draft, setDraft] = useState("");
 
-  const completedCount = task.steps.filter((s) => s.status === "completed").length;
-  const totalCount = task.steps.length;
+  const completedCount = task.verified_step_count ?? task.steps.filter((s) => s.status === "completed").length;
+  const totalCount = task.required_step_count ?? task.steps.length;
   const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
   const statusMeta = TASK_STATUS_META[task.status] ?? TASK_STATUS_META.running!;
   const queuedItems = task.instructions.filter((i) => i.kind === "queue" && i.status === "pending");
+  const pendingConfirmations = (task.confirmations ?? []).filter((c) => c.status === "pending");
+  const memberRuns = task.member_runs ?? [];
+  const allowedActions = task.allowed_actions;
+  const canStop = allowedActions
+    ? allowedActions.includes("cancel")
+    : !["completed", "failed", "cancelled"].includes(task.status);
+  const canAmend = allowedActions
+    ? allowedActions.includes("amend")
+    : !["completed", "failed", "cancelled"].includes(task.status);
+  const canQueue = allowedActions
+    ? allowedActions.includes("queue")
+    : !["completed", "failed", "cancelled"].includes(task.status);
+  const canCancelMember = allowedActions ? allowedActions.includes("cancel_member") : false;
+  const isTeamTask = Boolean(task.execution_kind?.startsWith("team_") || memberRuns.length > 0);
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -79,7 +103,7 @@ export function TaskPlanPanel({
   return (
     <section
       aria-label="任务计划与步骤面板"
-      className="rounded-2xl border border-white/85 bg-white/78 shadow-sm shadow-sky-500/8 backdrop-blur-xl transition-all dark:border-slate-700/55 dark:bg-slate-900/72"
+      className="liquid-glass rounded-2xl transition-all"
     >
       {/* 头部摘要栏 */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -98,6 +122,15 @@ export function TaskPlanPanel({
               <span className="rounded-full border border-sky-400/25 bg-sky-500/8 px-2 py-0.5 font-mono text-[10px] font-medium text-primary">
                 计划 v{task.plan_version}
               </span>
+              {isTeamTask ? (
+                <span className="rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                  {task.execution_kind === "team_parallel"
+                    ? "受控并行协作"
+                    : task.team_mode === "tasks"
+                      ? "动态任务协作"
+                      : "多成员核对"}
+                </span>
+              ) : null}
               <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-medium", statusMeta.className)}>
                 {statusMeta.label}
               </span>
@@ -125,7 +158,7 @@ export function TaskPlanPanel({
           )}
         </button>
 
-        {onStopTask && !["completed", "failed", "cancelled"].includes(task.status) ? (
+        {onStopTask && canStop ? (
           <Button
             className="h-7.5 rounded-xl px-2.5 text-[11px]"
             disabled={pendingAction}
@@ -142,6 +175,50 @@ export function TaskPlanPanel({
 
       {open ? (
         <div className="space-y-3 border-t border-border/50 px-4 py-3.5">
+          {actionError ? (
+            <div
+              className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-200"
+              role="alert"
+            >
+              <ShieldAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+          ) : null}
+
+          {pendingConfirmations.length > 0 && onDecideConfirmation && task.status === "waiting_confirmation" ? (
+            <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-50/80 p-3 text-xs dark:bg-amber-950/30">
+              {pendingConfirmations.map((cfm) => (
+                <div className="flex flex-wrap items-center justify-between gap-2" key={cfm.confirmation_id}>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-amber-900 dark:text-amber-200">{cfm.summary}</p>
+                    <p className="font-mono text-[10.5px] text-amber-800/80 dark:text-amber-300/80">
+                      目标：{cfm.target} · 票据：{cfm.confirmation_id}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      disabled={pendingAction}
+                      onClick={() => onDecideConfirmation(cfm.confirmation_id, true)}
+                      size="xs"
+                      type="button"
+                    >
+                      确认执行
+                    </Button>
+                    <Button
+                      disabled={pendingAction}
+                      onClick={() => onDecideConfirmation(cfm.confirmation_id, false)}
+                      size="xs"
+                      type="button"
+                      variant="outline"
+                    >
+                      拒绝
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           {/* 阻碍与下一步提示 */}
           {task.blocker ? (
             <div
@@ -171,6 +248,35 @@ export function TaskPlanPanel({
             </div>
           ) : null}
 
+          {/* 协作路由原因 */}
+          {task.route_reason ? (
+            <p className="rounded-xl border border-border/60 bg-background/60 px-3 py-1.5 text-[11px] text-muted-foreground">
+              执行策略：{task.route_reason}
+            </p>
+          ) : null}
+
+          {/* 协作成员卡片列表（Phase B/C/D/E） */}
+          {memberRuns.length > 0 ? (
+            <div aria-label="协作成员状态" className="space-y-1.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <Bot aria-hidden="true" className="size-3.5 text-primary" />
+                参与成员（{memberRuns.length}）
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {memberRuns.map((member) => (
+                  <MemberRunCard
+                    canCancel={canCancelMember}
+                    key={member.member_run_id}
+                    member={member}
+                    onCancelMember={onCancelMember}
+                    onInspectMember={onInspectMember}
+                    pendingAction={pendingAction}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {/* 步骤列表 */}
           <ol className="space-y-2">
             {task.steps.map((step, index) => (
@@ -185,6 +291,9 @@ export function TaskPlanPanel({
           </ol>
 
           {/* 排队中的独立后续问题 */}
+          {task.instructions.filter((i) => i.kind === "queue" && ["running", "failed", "applied"].includes(i.status))
+            .map((i) => <p className="text-sm" key={i.instruction_id}>{i.content} · {i.answer ||
+              (i.status === "failed" ? "追问失败，请单独重试" : i.status === "running" ? "回答中" : "已回答")}</p>)}
           {queuedItems.length > 0 ? (
             <div className="space-y-1.5 rounded-xl border border-border/60 bg-muted/35 p-2.5">
               <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
@@ -217,7 +326,7 @@ export function TaskPlanPanel({
           ) : null}
 
           {/* 执行中立即补充 / 排队发送输入条 */}
-          {onAmend || onQueue ? (
+          {((onAmend && canAmend) || (onQueue && canQueue)) ? (
             <form className="space-y-2 pt-1" onSubmit={handleSubmit}>
               <div className="flex items-center gap-1.5">
                 {onAmend ? (
@@ -305,7 +414,7 @@ function StepRow({
       <Circle aria-hidden="true" className="size-4 text-muted-foreground/50" />
     );
 
-  const canRetry = onRetryStep && ["failed", "invalidated", "needs_verification"].includes(step.status);
+  const canRetry = onRetryStep && step.status === "failed";
 
   return (
     <li className="rounded-xl border border-border/55 bg-background/70 px-3 py-2.5 transition-colors hover:border-primary/25">
@@ -316,12 +425,25 @@ function StepRow({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[10px] text-muted-foreground">#{index + 1}</span>
               <span className="text-xs font-medium text-foreground">{step.title}</span>
+              {step.assigned_member ? (
+                <span className="rounded-full border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {step.assigned_member}
+                </span>
+              ) : null}
               {step.status === "invalidated" ? (
                 <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
                   口径已变 · 待重算
                 </span>
               ) : null}
+              {(step.blocked_by ?? []).length > 0 ? (
+                <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                  等待依赖：{step.blocked_by?.join(", ")}
+                </span>
+              ) : null}
             </div>
+            {step.deliverable ? (
+              <p className="text-[10.5px] text-muted-foreground/85">交付物：{step.deliverable}</p>
+            ) : null}
             {step.output_summary ? (
               <p className="text-[11px] leading-relaxed text-muted-foreground">{step.output_summary}</p>
             ) : null}
@@ -358,5 +480,108 @@ function StepRow({
         ) : null}
       </div>
     </li>
+  );
+}
+
+function MemberRunCard({
+  member,
+  canCancel,
+  pendingAction,
+  onInspectMember,
+  onCancelMember,
+}: {
+  member: TaskMemberSummary;
+  canCancel: boolean;
+  pendingAction: boolean;
+  onInspectMember?: ((memberRunId: string) => void) | undefined;
+  onCancelMember?: ((memberRunId: string) => void) | undefined;
+}) {
+  const icon =
+    member.state === "completed" ? (
+      <CheckCircle2 aria-hidden="true" className="size-4 text-emerald-600 dark:text-emerald-400" />
+    ) : member.state === "running" || member.state === "pending_review" ? (
+      <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary" />
+    ) : member.state === "failed" ? (
+      <AlertTriangle aria-hidden="true" className="size-4 text-rose-600 dark:text-rose-400" />
+    ) : member.state === "cancelled" || member.state === "cancel_requested" ? (
+      <X aria-hidden="true" className="size-4 text-slate-500" />
+    ) : (
+      <Circle aria-hidden="true" className="size-4 text-muted-foreground/50" />
+    );
+
+  const stateText: Record<string, string> = {
+    assigned: "等待启动",
+    running: "核对中",
+    pending_review: "待验收",
+    completed: "已提交依据",
+    failed: "未通过",
+    cancel_requested: "取消已请求",
+    cancelled: "已取消",
+  };
+
+  const showCancel =
+    canCancel
+    && onCancelMember
+    && !member.cancel_requested
+    && (member.state === "assigned" || member.state === "running");
+
+  return (
+    <div className="flex flex-col justify-between gap-2 rounded-xl border border-border/65 bg-background/80 p-2.5">
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 shrink-0">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <strong className="truncate text-xs font-semibold text-foreground">{member.display_name}</strong>
+            <span className="rounded-full border border-border/70 px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
+              {stateText[member.state] ?? member.state}
+            </span>
+          </div>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            {member.scope_summary || member.profile_id}
+          </p>
+          {member.latest_tool ? (
+            <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground/85">
+              动作：{member.latest_tool.summary || member.latest_tool.tool_name}
+            </p>
+          ) : null}
+          {member.error_message ? (
+            <p className="mt-0.5 line-clamp-2 text-[10.5px] text-rose-600 dark:text-rose-300">
+              {member.error_message}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-border/45 pt-1.5 text-[10.5px]">
+        <span className="font-mono text-muted-foreground">
+          {member.tool_call_count} 次读 · {member.evidence_refs.length} 条依据
+        </span>
+        <div className="flex items-center gap-1">
+          {showCancel ? (
+            <Button
+              disabled={pendingAction}
+              onClick={() => onCancelMember(member.member_run_id)}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              取消
+            </Button>
+          ) : null}
+          {onInspectMember ? (
+            <Button
+              disabled={!member.member_run_id}
+              onClick={() => onInspectMember(member.member_run_id)}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <FileSearch aria-hidden="true" className="size-3" />
+              {member.evidence_refs.length > 0 ? "查看依据" : "展开"}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }

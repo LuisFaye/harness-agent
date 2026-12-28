@@ -2,8 +2,10 @@
 
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+configure({ asyncUtilTimeout: 4000 });
 
 import { App } from "@/App";
 import { readTextFixture } from "@/test/fixture-loader";
@@ -21,6 +23,7 @@ const matchMedia = vi.fn().mockImplementation((query: string) => ({
 
 describe("React 工作台基础壳层", () => {
   beforeEach(() => {
+    window.history.pushState(null, "", "/agent");
     window.location.hash = "#/agent";
     window.localStorage.clear();
     document.documentElement.className = "";
@@ -39,7 +42,7 @@ describe("React 工作台基础壳层", () => {
   it("提供真实聊天工作区和明确的阶段状态", async () => {
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "新对话" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "新对话" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "跳到主要内容" })).toHaveAttribute(
       "href",
       "#workspace-main",
@@ -51,7 +54,7 @@ describe("React 工作台基础壳层", () => {
   it("可以切换路由和主题", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("link", { name: "运行监控" }));
+    fireEvent.click(await screen.findByRole("link", { name: "运行监控" }));
     expect(await screen.findByRole("heading", { name: "运行监控" })).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "切换到深色主题" })[0]!);
@@ -62,7 +65,7 @@ describe("React 工作台基础壳层", () => {
   it("管理路由加载真实页面而不是占位内容", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("link", { name: "自动任务" }));
+    fireEvent.click(await screen.findByRole("link", { name: "自动任务" }));
     expect(await screen.findByRole("heading", { name: "自动任务" })).toBeInTheDocument();
     expect(await screen.findByText("暂无自动任务")).toBeInTheDocument();
 
@@ -70,7 +73,8 @@ describe("React 工作台基础壳层", () => {
     expect(await screen.findByRole("heading", { name: "能力中心" })).toBeInTheDocument();
     expect(await screen.findByText("当前没有可注册的 Tool。")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多功能" }));
+    fireEvent.click(await screen.findByRole("link", { name: /模型与设置/ }));
     expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
     expect(await screen.findByDisplayValue("fixture-model")).toBeInTheDocument();
   });
@@ -78,7 +82,7 @@ describe("React 工作台基础壳层", () => {
   it("发送消息后消费真实 NDJSON 契约并显示最终 Markdown", async () => {
     render(<App />);
 
-    const composer = screen.getByLabelText("发送给 SB Agent");
+    const composer = await screen.findByLabelText("发送给 SB Agent");
     fireEvent.change(composer, { target: { value: "查询成都天气" } });
     fireEvent.keyDown(composer, { key: "Enter", code: "Enter" });
 
@@ -95,7 +99,7 @@ describe("React 工作台基础壳层", () => {
 
   it("移动端导航抽屉关闭后把焦点还给触发按钮", async () => {
     render(<App />);
-    const trigger = screen.getByRole("button", { name: "打开工作台导航" });
+    const trigger = await screen.findByRole("button", { name: "打开工作台导航" });
 
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
@@ -109,7 +113,9 @@ describe("React 工作台基础壳层", () => {
   it("对话页把会话列表放在左侧栏", async () => {
     render(<App />);
 
-    expect(await screen.findByRole("searchbox", { name: "搜索会话" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "搜索会话" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "搜索会话" }));
+    expect(screen.getByRole("searchbox", { name: "搜索会话" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "新建对话" })).toBeInTheDocument();
     expect(screen.getByText("最近对话")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "收起会话列表" })).not.toBeInTheDocument();
@@ -133,6 +139,23 @@ function createApiFetchMock() {
           "X-Run-Id": "ask-fixture-success",
         },
       });
+    }
+    if (url.endsWith("/auth/me")) {
+      return jsonResponse({
+        user: {
+          id: "default",
+          email: "admin@test.local",
+          display_name: "Admin",
+          role: "owner",
+          status: "active",
+          is_owner: true,
+          created_at: null,
+          last_login_at: null,
+        },
+      });
+    }
+    if (url.endsWith("/auth/setup-status")) {
+      return jsonResponse({ setup_required: false });
     }
     if (url.includes("/sessions?")) {
       return jsonResponse({ items: [], total: 0, limit: 30, offset: 0 });

@@ -9,12 +9,13 @@ import type { ModelConfigResponse } from "@/lib/api/management-schemas";
 interface ModelConfigFormProps {
   config: ModelConfigResponse;
   pending: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   onSave: (payload: ModelConfigWritePayload) => Promise<ModelConfigResponse>;
 }
 
 const inputClass = "mt-1.5 h-10 w-full rounded-xl border border-border/85 bg-background px-3.5 text-sm shadow-2xs outline-none transition-colors focus:border-primary/45 focus:ring-3 focus:ring-ring/20";
 
-export function ModelConfigForm({ config, pending, onSave }: ModelConfigFormProps) {
+export function ModelConfigForm({ config, pending, onDirtyChange, onSave }: ModelConfigFormProps) {
   const [provider, setProvider] = useState<"openai_compatible" | "dashscope">(config.config.provider === "dashscope" ? "dashscope" : "openai_compatible");
   const [modelId, setModelId] = useState(config.config.model_id);
   const [baseUrl, setBaseUrl] = useState(config.config.base_url);
@@ -81,7 +82,8 @@ export function ModelConfigForm({ config, pending, onSave }: ModelConfigFormProp
 
   useEffect(() => {
     dirtyRef.current = dirty;
-  }, [dirty]);
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -187,8 +189,13 @@ export function ModelConfigForm({ config, pending, onSave }: ModelConfigFormProp
           <input
             autoComplete="new-password"
             className={inputClass}
-            onChange={(event) => setApiKey(event.target.value)}
-            placeholder={config.effective.api_key_configured ? "留空保留已保存的 Key" : "尚未配置"}
+            disabled={clearApiKey}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setApiKey(nextValue);
+              if (nextValue) setClearApiKey(false);
+            }}
+            placeholder={clearApiKey ? "已勾选清空 API Key" : config.effective.api_key_configured ? "留空保留已保存的 Key" : "尚未配置"}
             type="password"
             value={apiKey}
           />
@@ -212,7 +219,15 @@ export function ModelConfigForm({ config, pending, onSave }: ModelConfigFormProp
         <legend className="px-1 text-sm font-semibold">运行选项</legend>
         <Option checked={thinking} label="开启模型深度思考模式" onChange={setThinking} />
         <Option checked={telemetry} label="允许 Agno 发送运行遥测" onChange={setTelemetry} />
-        <Option checked={clearApiKey} danger label="明确清空已保存的 API Key" onChange={setClearApiKey} />
+        <Option
+          checked={clearApiKey}
+          danger
+          label="明确清空已保存的 API Key"
+          onChange={(checked) => {
+            setClearApiKey(checked);
+            if (checked) setApiKey("");
+          }}
+        />
       </fieldset>
 
       <div className="mt-6 flex flex-wrap gap-2">

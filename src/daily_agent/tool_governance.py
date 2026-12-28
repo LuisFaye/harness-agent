@@ -64,6 +64,7 @@ class ToolGovernanceManager:
     def __init__(self) -> None:
         self._skills: dict[str, list[SkillVersionRecord]] = {}
         self._active_skill_version: dict[str, str] = {}
+        self._revoked: dict[str, set[str]] = {}
         self._user_tools: dict[str, set[str]] = {}
         self._project_tools: dict[str, set[str]] = {}
         self._task_tools: dict[str, set[str]] = {}
@@ -71,6 +72,7 @@ class ToolGovernanceManager:
 
     def set_user_allowed_tools(self, user_id: str, tools: set[str]) -> None:
         self._user_tools[user_id] = set(tools)
+        self._revoked.pop(user_id, None)
 
     def set_project_allowed_tools(self, project_id: str, tools: set[str]) -> None:
         self._project_tools[project_id] = set(tools)
@@ -79,6 +81,7 @@ class ToolGovernanceManager:
         self._task_tools[task_id] = set(tools)
 
     def revoke_user_tool(self, user_id: str, tool_id: str, *, actor: str = "admin") -> None:
+        self._revoked.setdefault(user_id, set()).add(tool_id)
         if user_id in self._user_tools:
             self._user_tools[user_id].discard(tool_id)
         self._record_audit(
@@ -90,6 +93,13 @@ class ToolGovernanceManager:
             decision="revoked_stop",
             reason=f"管理员 {actor} 撤销了工具 {tool_id} 权限",
         )
+
+    def restrict_registered(self, names, user_id, project_id, task_id):
+        allowed = set(names) - self._revoked.get(user_id, set())
+        for key, rules in ((user_id, self._user_tools), (project_id, self._project_tools), (task_id, self._task_tools)):
+            if key is not None and key in rules:
+                allowed.intersection_update(rules[key])
+        return allowed
 
     def effective_allowed_tools(self, *, user_id: str, project_id: str | None, task_id: str | None) -> set[str]:
         """实时取用户、项目、任务允许范围的交集（5.1.2）。"""

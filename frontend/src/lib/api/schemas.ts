@@ -17,6 +17,11 @@ export const clientMessageSchema = z.object({
 
 export const askRequestSchema = z.object({
   query: z.string().min(1),
+  client_request_id: z.string().min(1).optional(),
+  project_id: z.string().optional(),
+  task_id: z.string().optional(),
+  execution_preference: z.enum(["auto", "single", "team"]).optional(),
+  profile_id: z.string().optional(),
   user_id: z.string().min(1),
   session_id: z.string().min(1),
   client_messages: z.array(clientMessageSchema),
@@ -93,6 +98,7 @@ export const artifactValidationSchema = z.object({
 
 export const artifactSchema = z.object({
   artifact_id: z.string().min(32).max(32),
+  deliverable_id: z.string().nullish(),
   user_id: z.string().min(1),
   session_id: z.string().min(1),
   run_id: z.string().min(1),

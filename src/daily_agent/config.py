@@ -236,7 +236,13 @@ def update_model_config(
 ) -> Path:
     """更新 model/context section，并把结果写回配置文件。"""
     config = merge_config_with_defaults(load_config_file(path))
+    previous = config.get("model", {})
+    routing = {k: previous[k] for k in ("budget_limit_usd", "budget_spent_usd") if k in previous}
+    if (previous.get("base_url") == model_base_url.strip() and previous.get("provider") == model_provider.strip()
+            and "fallback_models" in previous):
+        routing["fallback_models"] = previous["fallback_models"]
     config["model"] = {
+        **routing,
         "provider": model_provider.strip() or "openai_compatible",
         "id": model_id.strip() or "deepseek-v4-flash",
         "api_key": model_api_key,
@@ -291,8 +297,10 @@ def _render_toml_value(value: Any) -> str:
     """把 Python 标量转换成 TOML 字面量。"""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, int):
+    if isinstance(value, (int, float)):
         return str(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(map(_render_toml_value, value)) + "]"
     text = "" if value is None else str(value)
     escaped = text.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'

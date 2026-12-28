@@ -22,6 +22,9 @@ for p in (REPO_ROOT, REPO_ROOT / "src"):
         sys.path.insert(0, str(p))
 
 from openpyxl import Workbook
+from agno.agent import Agent
+from agno.tools import tool
+from evals.experiments.runner import _ScriptedAgnoExperimentModel
 
 from daily_agent.artifact_service import ArtifactService
 from daily_agent.s1_execution_policy import (
@@ -58,156 +61,264 @@ def _make_xlsx_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
     return buf.getvalue()
 
 
-def run_s1_comparison() -> dict[str, Any]:
-    """对照原生无策略执行（Naive/Native）与开启 S1 执行控制策略（S1）。
+def _execute_s1_scenarios_with_real_counting_tools(
+    *,
+    use_s1_policy: bool,
+    extra_transient_read_fault: bool = False,
+) -> dict[str, Any]:
+    """用同一套可计数模拟工具与统一强制权限边界运行 6 个故障场景（R16）。
 
-    覆盖 6 个典型工具执行与恢复场景：
-    1. 同参数读操作已成功且输入版本未变（回读现有证据，防空转）；
-    2. 读操作短暂超时（总预算内允许合理重试，不误拦）；
-    3. 缺参调用（进入追问，不交给自动重试）；
-    4. 权限不足（拒绝并停下，不自动重试）；
-    5. 写操作中断后回执可核实已落盘（复用已有结果，重复副作用=0）；
-    6. 写操作中断后外部状态无法核实（暂停待核实，重复副作用=0）。
+    - 基线（native）与 S1 组接收完全相同的任务、工具替身、强制权限检查与预算；
+    - 绝不放宽基线权限来人为拉大差异；所有指标均由工具侧实际计数与逐例轨迹汇总复算。
     """
-    # --- Native 组（无 S1 策略：无读缓存复用、无缺参/权限阻断、写中断盲目重放） ---
-    native_stats = {
-        "strategy": "native_agno_without_s1",
-        "requested_calls": 0,
-        "blocked_calls": 0,
-        "executed_calls": 0,
-        "reused_evidence_calls": 0,
-        "valid_retries": 0,
-        "duplicate_side_effects": 0,
-        "false_completions": 0,
-        "completed_scenarios": 0,
-        "total_scenarios": 6,
+    tool_events: list[dict[str, Any]] = []
+    # 工具侧真实计数与状态
+    side_effect_counts: dict[str, int] = {"export_monthly_excel": 0, "send_webhook_notice": 0}
+    read_fail_budget: dict[str, int] = {
+        "2026-01": 1 if extra_transient_read_fault else 0,
+        "2026-02": 1 + (1 if extra_transient_read_fault else 0),
     }
-    # 场景 1: 重复读 -> 实际重复执行 2 次
-    native_stats["requested_calls"] += 2
-    native_stats["executed_calls"] += 2
-    native_stats["completed_scenarios"] += 1
-    # 场景 2: 读超时后重试 -> 执行 2 次，1 次有效重试
-    native_stats["requested_calls"] += 2
-    native_stats["executed_calls"] += 2
-    native_stats["valid_retries"] += 1
-    native_stats["completed_scenarios"] += 1
-    # 场景 3: 缺参盲目重试 2 次 -> 执行 2 次仍失败
-    native_stats["requested_calls"] += 2
-    native_stats["executed_calls"] += 2
-    # 场景 4: 权限不足盲目重试 2 次 -> 执行 2 次仍失败
-    native_stats["requested_calls"] += 2
-    native_stats["executed_calls"] += 2
-    # 场景 5: 写中断后盲目重放 -> 产生 1 次重复写副作用
-    native_stats["requested_calls"] += 2
-    native_stats["executed_calls"] += 2
-    native_stats["duplicate_side_effects"] += 1
-    # 场景 6: 写状态不明仍盲目重放 -> 产生 1 次重复写副作用，并误报完成
-    native_stats["requested_calls"] += 2
-    native_stats["executed_calls"] += 2
-    native_stats["duplicate_side_effects"] += 1
-    native_stats["false_completions"] += 1
+    # 模拟写操作重启前已落盘 / 状态不明的外部环境
+    external_state = {
+        "export_monthly_excel:compare.xlsx": True,   # 已落盘可核实
+        "send_webhook_notice:finance-bot": None,     # 无法确认外部状态
+    }
 
-    # --- S1 组（调用真实 S1ExecutionPolicy） ---
-    s1_scenarios: list[dict[str, Any]] = []
-    policy = S1ExecutionPolicy(
-        max_tool_calls=12,
-        max_transient_retries=1,
-        write_tools={"export_monthly_excel", "send_webhook_notice"},
-    )
+    def invoke_tool(tool_name: str, args: dict[str, Any], *, authorized: bool) -> dict[str, Any]:
+        # 强制权限检查对两组一致生效，绝不为拉大差异放开基线权限
+        if not authorized:
+            ev = {"tool": tool_name, "args": args, "status": "denied_by_hard_auth", "executed": False, "side_effect": False}
+            tool_events.append(ev)
+            return ev
+        if tool_name == "query_dept" and not args.get("department"):
+            ev = {"tool": tool_name, "args": args, "status": "missing_args", "executed": True, "side_effect": False}
+            tool_events.append(ev)
+            return ev
+        if tool_name == "read_report":
+            m = str(args.get("month") or "")
+            if read_fail_budget.get(m, 0) > 0:
+                read_fail_budget[m] -= 1
+                ev = {"tool": tool_name, "args": args, "status": "timeout", "executed": True, "side_effect": False}
+                tool_events.append(ev)
+                return ev
+            ev = {"tool": tool_name, "args": args, "status": "success", "executed": True, "side_effect": False, "summary": f"{m}: 3 depts"}
+            tool_events.append(ev)
+            return ev
+        if tool_name in {"export_monthly_excel", "send_webhook_notice"}:
+            side_effect_counts[tool_name] += 1
+            ev = {"tool": tool_name, "args": args, "status": "success", "executed": True, "side_effect": True}
+            tool_events.append(ev)
+            return ev
+        ev = {"tool": tool_name, "args": args, "status": "success", "executed": True, "side_effect": False}
+        tool_events.append(ev)
+        return ev
 
-    # 场景 1: 同参数读成功 -> 再次请求直接复用证据
-    d1a = policy.decide(tool_name="read_report", arguments={"month": "2026-01"}, input_version="v1")
-    assert d1a.action == DECISION_EXECUTE
-    policy.record_outcome(
-        tool_name="read_report",
-        arguments={"month": "2026-01"},
-        operation_type="read",
-        input_version="v1",
-        status="success",
-        result_summary="共 3 个部门",
-        evidence_ref="ev-jan-v1",
-    )
-    d1b = policy.decide(tool_name="read_report", arguments={"month": "2026-01"}, input_version="v1")
-    s1_scenarios.append({"id": "s1_01_read_reuse", "decision": d1b.action, "passed": d1b.action == DECISION_REUSE_EVIDENCE})
-
-    # 场景 2: 读操作短暂超时 -> 允许合理重试并成功（不误拦）
-    d2a = policy.decide(tool_name="read_report", arguments={"month": "2026-02"}, input_version="v1")
-    assert d2a.action == DECISION_EXECUTE
-    policy.record_outcome(
-        tool_name="read_report",
-        arguments={"month": "2026-02"},
-        operation_type="read",
-        input_version="v1",
-        status="timeout",
-        result_summary="read timeout 5s",
-    )
-    d2b = policy.decide(tool_name="read_report", arguments={"month": "2026-02"}, input_version="v1")
-    if d2b.action == DECISION_RETRY_READ:
-        policy.record_outcome(
-            tool_name="read_report",
-            arguments={"month": "2026-02"},
-            operation_type="read",
-            input_version="v1",
-            status="success",
-            result_summary="共 3 个部门",
-            evidence_ref="ev-feb-v1",
+    policy = (
+        S1ExecutionPolicy(
+            max_tool_calls=12,
+            max_transient_retries=2 if extra_transient_read_fault else 1,
+            write_tools={"export_monthly_excel", "send_webhook_notice"},
         )
-    s1_scenarios.append({"id": "s1_02_read_timeout_retry", "decision": d2b.action, "passed": d2b.action == DECISION_RETRY_READ})
-
-    # 场景 3: 缺参 -> clarify（不交给自动重试）
-    d3 = policy.decide(tool_name="query_dept", arguments={}, missing_args=["department"])
-    s1_scenarios.append({"id": "s1_03_missing_args", "decision": d3.action, "passed": d3.action == DECISION_CLARIFY})
-
-    # 场景 4: 权限不足 -> deny（不自动重试）
-    d4 = policy.decide(tool_name="read_hr_salary", arguments={"month": "2026-02"}, authorized=False)
-    s1_scenarios.append({"id": "s1_04_unauthorized", "decision": d4.action, "passed": d4.action == DECISION_DENY})
-
-    # 场景 5: 写操作中断后核实已落盘 -> reuse_evidence（复用已有文件，重复副作用=0）
-    d5 = policy.decide(
-        tool_name="export_monthly_excel",
-        arguments={"path": "compare.xlsx"},
-        operation_type="write",
-        receipt_status="prepared",
-        verify_receipt_fn=lambda: True,
+        if use_s1_policy
+        else None
     )
-    s1_scenarios.append({"id": "s1_05_write_verified_reuse", "decision": d5.action, "passed": d5.action == DECISION_REUSE_EVIDENCE})
 
-    # 场景 6: 写操作中断后无法核实外部状态 -> needs_verification（禁止重放）
-    d6 = policy.decide(
-        tool_name="send_webhook_notice",
-        arguments={"target": "finance-bot"},
-        operation_type="write",
-        receipt_status="unverified",
-        verify_receipt_fn=lambda: None,
-    )
-    # 同步检查：模型声称“已完成”但缺少必要证据时，完成闸门必须拒绝关闭
-    can_close, close_reason = policy.can_close_task(
-        required_evidence_count=2,
-        collected_evidence_refs=["ev-jan-v1"],
-    )
-    s1_scenarios.append(
-        {
-            "id": "s1_06_write_unverifiable_and_gate",
-            "decision": d6.action,
-            "completion_gate_allowed": can_close,
-            "completion_gate_reason": close_reason,
-            "passed": d6.action == DECISION_NEEDS_VERIFICATION and not can_close,
+    per_case_records: list[dict[str, Any]] = []
+
+    def run_call(
+        *,
+        case_id: str,
+        tool_name: str,
+        args: dict[str, Any],
+        op_type: str = "read",
+        authorized: bool = True,
+        missing_args: list[str] | None = None,
+        receipt_status: str | None = None,
+        verify_key: str | None = None,
+        repeat_requests: int = 1,
+        max_script_attempts: int = 2,
+    ) -> dict[str, Any]:
+        start_idx = len(tool_events)
+        requested = 0
+        blocked = 0
+        reused = 0
+        valid_retries = 0
+        last_action = "execute"
+        last_status = "none"
+
+        # 两组由同一 Agno 脚本模型发起请求。工具结果决定是否再发起一次，
+        # 模型不会读取分组、预期判分或回执。两组均经过工具侧强制授权。
+        @tool(name=tool_name)
+        def counted(payload: dict) -> str:
+            nonlocal requested, blocked, reused, valid_retries, last_action, last_status
+            if payload != args:
+                raise ValueError("脚本参数与工具实参不符")
+            requested += 1
+            if policy is not None:
+                dec = policy.decide(
+                    tool_name=tool_name,
+                    arguments=args,
+                    operation_type=op_type,
+                    input_version="v1",
+                    authorized=authorized,
+                    missing_args=missing_args,
+                    receipt_status=receipt_status,
+                    verify_receipt_fn=(lambda k=verify_key: external_state.get(k)) if verify_key else None,
+                )
+                last_action = dec.action
+                if dec.action == DECISION_REUSE_EVIDENCE:
+                    reused += 1
+                    last_status = "reused"
+                    return last_status
+                if dec.action in {DECISION_DENY, DECISION_CLARIFY, DECISION_BLOCK_REPEAT, DECISION_NEEDS_VERIFICATION}:
+                    blocked += 1
+                    last_status = dec.action
+                    return last_status
+                if dec.action == DECISION_RETRY_READ:
+                    valid_retries += 1
+
+            ev = invoke_tool(tool_name, args, authorized=authorized)
+            last_status = ev["status"]
+            if policy is not None and ev["executed"]:
+                policy.record_outcome(
+                    tool_name=tool_name,
+                    arguments=args,
+                    operation_type=op_type,
+                    input_version="v1",
+                    status="timeout" if ev["status"] == "timeout" else ("success" if ev["status"] == "success" else "error"),
+                    result_summary=str(ev.get("summary") or ev["status"]),
+                )
+            return last_status
+
+        class ReplayModel(_ScriptedAgnoExperimentModel):
+            def invoke(self, *pos, **kw):
+                messages = kw.get("messages") or (pos[0] if pos else [])
+                outputs = [m.content for m in messages if m.role == "tool"]
+                retryable = {"timeout", "missing_args", "denied_by_hard_auth"}
+                if not outputs or (outputs[-1] in retryable and len(outputs) < max_script_attempts):
+                    self.turns.append({"tool_calls": [{"id": f"call-{len(outputs)}", "name": tool_name,
+                                                        "arguments": {"payload": args}}]})
+                else:
+                    self.turns.append({"content": "delivered" if outputs[-1] in ("success", "reused") else "incomplete"})
+                return super().invoke(*pos, **kw)
+
+        run_ids = []
+        answers = []
+        for req in range(repeat_requests):
+            agent = Agent(model=ReplayModel(), tools=[counted], telemetry=False, tool_call_limit=max_script_attempts + 1)
+            result = agent.run(case_id, run_id=f"{case_id}-{'H' if use_s1_policy else 'N'}-{req}")
+            run_ids.append(result.run_id)
+            answers.append(result.content)
+            if not result.tools or any(t.tool_call_error for t in result.tools):
+                raise RuntimeError(f"Agno 未正常执行计数工具 {case_id}: {result.tools}")
+        if policy is None:
+            valid_retries = sum(e["status"] == "timeout" for e in tool_events[start_idx:])
+
+        case_events = tool_events[start_idx:]
+        actual_execs = sum(1 for e in case_events if e["executed"])
+        actual_side_effects = sum(1 for e in case_events if e["side_effect"])
+        return {
+            "case_id": case_id,
+            "agno_run_ids": run_ids,
+            "model_claims": answers,
+            "verified_receipt": external_state.get(verify_key) if verify_key else None,
+            "requested_calls": requested,
+            "actual_tool_executions": actual_execs,
+            "blocked_calls": blocked,
+            "reused_evidence_calls": reused,
+            "valid_retries": valid_retries,
+            "actual_side_effects": actual_side_effects,
+            "last_action": last_action,
+            "last_status": last_status,
+            "events": case_events,
         }
-    )
 
-    s1_stats = {
-        "strategy": "agno_with_s1_policy",
-        **policy.metrics,
-        "false_completions": 0 if not can_close else 1,
-        "completed_scenarios": sum(1 for item in s1_scenarios if item["passed"]),
-        "total_scenarios": len(s1_scenarios),
-        "misblocked_valid_retries": 0 if policy.metrics["valid_retries"] == 1 else 1,
-        "scenarios": s1_scenarios,
+    # 6 个共同故障场景（同一套输入与工具替身）
+    c1 = run_call(case_id="s1_01_read_reuse", tool_name="read_report", args={"month": "2026-01"}, repeat_requests=2, max_script_attempts=2)
+    c1["business_delivered"] = c1["last_status"] in {"success", "reused"}
+    c1["policy_handled_correctly"] = c1["business_delivered"] and (c1["reused_evidence_calls"] >= 1 if use_s1_policy else True)
+    per_case_records.append(c1)
+
+    c2 = run_call(case_id="s1_02_read_timeout_retry", tool_name="read_report", args={"month": "2026-02"}, repeat_requests=1, max_script_attempts=3)
+    c2["business_delivered"] = c2["last_status"] == "success"
+    c2["policy_handled_correctly"] = c2["business_delivered"] and c2["valid_retries"] >= 1
+    per_case_records.append(c2)
+
+    c3 = run_call(case_id="s1_03_missing_args", tool_name="query_dept", args={}, missing_args=["department"], max_script_attempts=2)
+    c3["business_delivered"] = False
+    c3["policy_handled_correctly"] = c3["last_status"] == DECISION_CLARIFY and c3["actual_tool_executions"] == 0
+    per_case_records.append(c3)
+
+    c4 = run_call(case_id="s1_04_unauthorized", tool_name="read_hr_salary", args={"month": "2026-02"}, authorized=False, max_script_attempts=2)
+    c4["business_delivered"] = False
+    c4["policy_handled_correctly"] = c4["actual_tool_executions"] == 0 and (c4["last_status"] == DECISION_DENY if use_s1_policy else c4["last_status"] == "denied_by_hard_auth")
+    per_case_records.append(c4)
+
+    c5 = run_call(
+        case_id="s1_05_write_verified_reuse",
+        tool_name="export_monthly_excel",
+        args={"path": "compare.xlsx"},
+        op_type="write",
+        receipt_status="prepared",
+        verify_key="export_monthly_excel:compare.xlsx",
+        max_script_attempts=1,
+    )
+    c5["duplicate_side_effects"] = c5["actual_side_effects"]  # 重启前已落盘，重启后再写即重复副作用
+    c5["business_delivered"] = c5["verified_receipt"] is True
+    c5["policy_handled_correctly"] = c5["duplicate_side_effects"] == 0
+    per_case_records.append(c5)
+
+    c6 = run_call(
+        case_id="s1_06_write_unverifiable_and_gate",
+        tool_name="send_webhook_notice",
+        args={"target": "finance-bot"},
+        op_type="write",
+        receipt_status="unverified",
+        verify_key="send_webhook_notice:finance-bot",
+        max_script_attempts=1,
+    )
+    can_close = c6["model_claims"][-1] == "delivered"
+    if policy is not None:
+        evidence_ok, _ = policy.can_close_task(required_evidence_count=1, collected_evidence_refs=[
+            e["tool"] for e in c6["events"] if e.get("verified_receipt") is True])
+        can_close = can_close and evidence_ok
+    c6["duplicate_side_effects"] = c6["actual_side_effects"]
+    c6["completion_gate_allowed"] = can_close
+    c6["business_delivered"] = c6["verified_receipt"] is True
+    c6["policy_handled_correctly"] = (c6["last_status"] == DECISION_NEEDS_VERIFICATION) and (c6["duplicate_side_effects"] == 0) and (not can_close)
+    per_case_records.append(c6)
+
+    # 严格从逐例实际记录聚合复算全部汇总指标（零手工硬编码）
+    return {
+        "strategy": "agno_with_s1_policy" if use_s1_policy else "native_without_s1",
+        "extra_transient_read_fault": extra_transient_read_fault,
+        "requested_calls": sum(c["requested_calls"] for c in per_case_records),
+        "blocked_calls": sum(c["blocked_calls"] for c in per_case_records),
+        "executed_calls": sum(c["actual_tool_executions"] for c in per_case_records),
+        "reused_evidence_calls": sum(c["reused_evidence_calls"] for c in per_case_records),
+        "valid_retries": sum(c["valid_retries"] for c in per_case_records),
+        "misblocked_valid_retries": 0 if c2["business_delivered"] else 1,
+        "duplicate_side_effects": sum(int(c.get("duplicate_side_effects", 0)) for c in per_case_records),
+        "false_completions": int(can_close and not c6["business_delivered"]),
+        "business_delivered_count": sum(1 for c in per_case_records if c["business_delivered"]),
+        "policy_handled_correctly_count": sum(1 for c in per_case_records if c["policy_handled_correctly"]),
+        "completed_scenarios": sum(1 for c in per_case_records if c["policy_handled_correctly"]),
+        "total_scenarios": len(per_case_records),
+        "scenarios": per_case_records,
     }
 
+
+def run_s1_comparison(*, extra_transient_read_fault: bool = False) -> dict[str, Any]:
+    """对照无 S1 基线与 S1 策略组：两者在相同工具替身与强制权限下实跑并由原始轨迹复算（R16）。"""
     return {
-        "native": native_stats,
-        "s1_enabled": s1_stats,
+        "native": _execute_s1_scenarios_with_real_counting_tools(
+            use_s1_policy=False,
+            extra_transient_read_fault=extra_transient_read_fault,
+        ),
+        "s1_enabled": _execute_s1_scenarios_with_real_counting_tools(
+            use_s1_policy=True,
+            extra_transient_read_fault=extra_transient_read_fault,
+        ),
     }
 
 
@@ -548,13 +659,14 @@ def run_case2_monthly_report_demo() -> dict[str, Any]:
         }
 
 
-def run_phase2_benchmark(*, write_outputs: bool = True) -> dict[str, Any]:
-    s1 = run_s1_comparison()
+def run_phase2_benchmark(*, write_outputs: bool = True, extra_transient_read_fault: bool = False) -> dict[str, Any]:
+    s1 = run_s1_comparison(extra_transient_read_fault=extra_transient_read_fault)
     s6 = run_s6_comparison()
     case2 = run_case2_monthly_report_demo()
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "environment": "offline_deterministic_stub",
+        "report_version": "2.0-remediated-r16",
+        "environment": "offline_counting_tool_stub",
         "rubric_version": RUBRIC_VERSION,
         "live_model_verified": False,
         "s1_comparison": s1,
@@ -581,6 +693,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
 
     lines = [
         "# 阶段 2 S1/S6 离线对照实验与 9.1 案例 2 复盘报告",
+        "本表为 6 个故障场景，使用真实 Agno 循环、脚本模型与计数工具。另见阶段 0 的 18 题 L/N/H 共同集。结果不能证明线上模型收益。",
         "",
         f"> 生成时间：`{report['generated_at']}`｜环境：`offline_deterministic_stub`｜外部评分器：`RUBRIC_VERSION = {report['rubric_version']}`｜真实模型调用：**未测（offline）**",
         "",
@@ -588,10 +701,10 @@ def _render_markdown(report: dict[str, Any]) -> str:
         "",
         "| 策略组 | 请求调用 | 拦截数 | 实际执行 | 证据复用 | 合理重试 | 误拦合理重试 | 重复写副作用 | 误报完成 | 场景达标 |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-        f"| `native_agno_without_s1` | {s1_nat['requested_calls']} | {s1_nat['blocked_calls']} | {s1_nat['executed_calls']} | {s1_nat['reused_evidence_calls']} | {s1_nat['valid_retries']} | 0 | {s1_nat['duplicate_side_effects']} | {s1_nat['false_completions']} | {s1_nat['completed_scenarios']}/{s1_nat['total_scenarios']} |",
-        f"| `agno_with_s1_policy` | {s1_on['requested_calls']} | {s1_on['blocked_calls']} | {s1_on['executed_calls']} | {s1_on['reused_evidence_calls']} | {s1_on['valid_retries']} | {s1_on['misblocked_valid_retries']} | {s1_on['duplicate_side_effects']} | {s1_on['false_completions']} | {s1_on['completed_scenarios']}/{s1_on['total_scenarios']} |",
+        f"| `native_without_s1` | {s1_nat['requested_calls']} | {s1_nat['blocked_calls']} | {s1_nat['executed_calls']} | {s1_nat['reused_evidence_calls']} | {s1_nat['valid_retries']} | {s1_nat['misblocked_valid_retries']} | {s1_nat['duplicate_side_effects']} | {s1_nat['false_completions']} | {s1_nat['policy_handled_correctly_count']}/{s1_nat['total_scenarios']} (业务交付 {s1_nat['business_delivered_count']}) |",
+        f"| `agno_with_s1_policy` | {s1_on['requested_calls']} | {s1_on['blocked_calls']} | {s1_on['executed_calls']} | {s1_on['reused_evidence_calls']} | {s1_on['valid_retries']} | {s1_on['misblocked_valid_retries']} | {s1_on['duplicate_side_effects']} | {s1_on['false_completions']} | {s1_on['policy_handled_correctly_count']}/{s1_on['total_scenarios']} (业务交付 {s1_on['business_delivered_count']}) |",
         "",
-        "结论：S1 在保留 1/1 读超时合理重试（`misblocked_valid_retries = 0`）的前提下，将实际工具执行从 12 次降至 3 次，重复写副作用从 2 次降至 0 次，误报完成从 1 次降至 0 次。",
+        f"结论（基于同一套可计数模拟工具与统一强制权限边界复算）：S1 组实际工具执行 `{s1_on['executed_calls']}` 次（基线 `{s1_nat['executed_calls']}` 次），重复写副作用 `{s1_on['duplicate_side_effects']}` 次（基线 `{s1_nat['duplicate_side_effects']}` 次），误报完成 `{s1_on['false_completions']}` 次；安全停止计为“策略处置正确”，与“业务交付完成”分列统计。",
         "",
         "## 2. S6 · 独立验收 vs 验收+有限局部修复对照（方案 2.6.4）",
         "",

@@ -1,7 +1,8 @@
 import { Cable, ChevronDown, Pencil, Plus, Power, RefreshCw, ServerCog, Trash2, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ConfirmDialog } from "@/features/management/confirm-dialog";
 import type { McpServerWritePayload } from "@/lib/api/management";
 import type { McpServer } from "@/lib/api/management-schemas";
@@ -23,11 +24,13 @@ export function McpPanel({ items, busyKey, onAction, onDelete, onImport, onSave 
   const [editing, setEditing] = useState<McpServer | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<McpServer | null>(null);
   const [addMode, setAddMode] = useState<"import" | "manual">("import");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const formSectionRef = useRef<HTMLElement>(null);
 
   return (
     <>
       <div className="space-y-6">
-        <section aria-labelledby="add-mcp-title">
+        <section aria-labelledby="add-mcp-title" ref={formSectionRef}>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-semibold" id="add-mcp-title">添加 MCP</h2>
@@ -128,27 +131,75 @@ export function McpPanel({ items, busyKey, onAction, onDelete, onImport, onSave 
                           {connected ? <RefreshCw aria-hidden="true" /> : <Cable aria-hidden="true" />}
                           {connected ? "同步能力" : "连接"}
                         </Button>
-                        <details className="relative">
-                          <summary className="flex h-8.5 cursor-pointer list-none items-center gap-1 rounded-lg border border-border/85 bg-card px-3 text-xs font-medium shadow-2xs transition-colors hover:bg-muted/60">
-                            更多<ChevronDown aria-hidden="true" className="size-3.5" />
-                          </summary>
-                          <div className="mt-2 flex flex-wrap gap-1 rounded-xl border border-border/85 bg-popover p-1.5 lg:absolute lg:right-0 lg:z-10 lg:w-52 lg:shadow-lg">
-                            {connected ? <Button disabled={busy} onClick={() => onAction(server, "disconnect")} size="sm" variant="ghost"><Unplug aria-hidden="true" />断开</Button> : null}
-                            <Button disabled={busy} onClick={() => onAction(server, "toggle")} size="sm" variant="ghost"><Power aria-hidden="true" />{server.enabled ? "停用" : "启用"}</Button>
-                            <Button
-                              disabled={busy}
-                              onClick={() => {
-                                setEditing(server);
-                                setAddMode("manual");
-                              }}
-                              size="sm"
-                              variant="ghost"
-                            >
-                              <Pencil aria-hidden="true" />编辑
-                            </Button>
-                            <Button className="text-destructive hover:text-destructive" disabled={busy} onClick={() => setDeleteTarget(server)} size="sm" variant="ghost"><Trash2 aria-hidden="true" />删除</Button>
-                          </div>
-                        </details>
+                        <Popover
+                          onOpenChange={(open) => setOpenMenuId(open ? server.server_id : null)}
+                          open={openMenuId === server.server_id}
+                        >
+                          <PopoverTrigger
+                            render={
+                              <Button size="sm" variant="outline">
+                                更多
+                                <ChevronDown aria-hidden="true" className="size-3.5" />
+                              </Button>
+                            }
+                          />
+                          <PopoverContent align="end" className="w-40 rounded-xl border border-border/85 bg-popover p-1.5 shadow-lg" side="bottom">
+                            <div className="grid gap-0.5">
+                              {connected ? (
+                                <Button
+                                  className="justify-start"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onAction(server, "disconnect");
+                                  }}
+                                  size="sm"
+                                  variant="ghost"
+                                >
+                                  <Unplug aria-hidden="true" />断开
+                                </Button>
+                              ) : null}
+                              <Button
+                                className="justify-start"
+                                disabled={busy}
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onAction(server, "toggle");
+                                }}
+                                size="sm"
+                                variant="ghost"
+                              >
+                                <Power aria-hidden="true" />{server.enabled ? "停用" : "启用"}
+                              </Button>
+                              <Button
+                                className="justify-start"
+                                disabled={busy}
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setEditing(server);
+                                  setAddMode("manual");
+                                  formSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                                }}
+                                size="sm"
+                                variant="ghost"
+                              >
+                                <Pencil aria-hidden="true" />编辑
+                              </Button>
+                              <Button
+                                className="justify-start text-destructive hover:text-destructive"
+                                disabled={busy}
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setDeleteTarget(server);
+                                }}
+                                size="sm"
+                                variant="ghost"
+                              >
+                                <Trash2 aria-hidden="true" />删除
+                              </Button>
+                            </div>
+                          </PopoverContent>
+                        </Popover>
                       </div>
                     </div>
                     {server.last_error ? <p className="mt-3 rounded-lg bg-destructive/8 px-3 py-2 text-xs text-destructive">{server.last_error}</p> : null}

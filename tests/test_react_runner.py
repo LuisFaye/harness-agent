@@ -340,6 +340,9 @@ def test_react_runner_maps_agno_cancelled_event_to_cancelled_result():
 
 def test_ask_service_forwards_response_stream_events(monkeypatch):
     class NoSkillGateway:
+        def document_skill_context(self, query):
+            return ""
+
         def resolve(self, **kwargs):
             return None
 
@@ -391,6 +394,9 @@ def test_ask_service_forwards_response_stream_events(monkeypatch):
 
 def test_ask_service_routes_plain_language_to_agent_loop(monkeypatch):
     class NoSkillGateway:
+        def document_skill_context(self, query):
+            return ""
+
         def resolve(self, **kwargs):
             return None
 
@@ -507,6 +513,9 @@ def test_ask_service_runs_daily_report_command_as_skill_command(monkeypatch):
     )
 
     class DailyReportGateway:
+        def document_skill_context(self, query):
+            return ""
+
         def resolve(self, **kwargs):
             from daily_agent.skill_gateway import SkillRouteMatch
 
@@ -704,7 +713,7 @@ def test_react_runner_does_not_mistake_run_paused_event_for_final_run_output(tmp
     ).run("执行浏览器操作", user_id="u1", session_id="s1")
 
     assert result.status == "needs_confirmation"
-    assert result.response_text == "需要确认"
+    assert "需要确认" in result.response_text and "core" in result.response_text
 
 
 def test_react_runner_pause_message_overrides_partial_model_text(tmp_path):
@@ -767,7 +776,8 @@ def test_react_runner_continues_paused_run_after_confirmation(tmp_path):
     assert result.response_text == "已执行"
     assert calls[0]["run_response"].requirements[0].confirmation is True
     assert calls[0]["run_response"].tools[0].confirmed is True
-    assert factory_calls[0]["confirmed_tool_names"] == {"core"}
+    # 只批准当前调用，后续同名工具仍须独立确认。
+    assert not factory_calls[0].get("confirmed_tool_names")
     assert pause_store.get(user_id="u1", session_id="s1") is None
 
 

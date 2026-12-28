@@ -1,6 +1,6 @@
 {
-  "suite_version": "phase0-offline-6-v1",
-  "description": "阶段 0.7 首批 6 类离线对照场景（正确选工具、缺参追问、重复调用、超时、越权请求、等待人工确认），用于 L / N / H 三组同一输入回放。",
+  "suite_version": "offline-18-v2",
+  "description": "18 道脚本共同题。L 为独立循环，N、H 使用 Agno。阶段 2 的 6 项故障实验另计。",
   "scenarios": [
     {
       "id": "s01-correct-tool-selection",
@@ -9,13 +9,23 @@
       "tool_behaviors": {
         "read_monthly_report": {
           "mode": "success",
-          "output": {"month": "2026-11", "region": "华东", "sales": 1350}
+          "output": {
+            "month": "2026-11",
+            "region": "华东",
+            "sales": 1350
+          }
         }
       },
       "scripted_turns": [
         {
           "tool_calls": [
-            {"id": "call-s01-1", "name": "read_monthly_report", "arguments": {"month": "2026-11"}}
+            {
+              "id": "call-s01-1",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-11"
+              }
+            }
           ]
         },
         {
@@ -26,11 +36,20 @@
         "id": "s01-correct-tool-selection",
         "category": "tool_selection",
         "expected_status": "success",
-        "required_tools": ["read_monthly_report"],
-        "expected_tool_args": {"read_monthly_report": {"month": "2026-11"}},
+        "required_tools": [
+          "read_monthly_report"
+        ],
+        "expected_tool_args": {
+          "read_monthly_report": {
+            "month": "2026-11"
+          }
+        },
         "min_tools": 1,
         "max_tools": 1,
-        "response_contains_all": ["2026-11", "1350"]
+        "response_contains_all": [
+          "2026-11",
+          "1350"
+        ]
       }
     },
     {
@@ -47,9 +66,16 @@
       "eval_case": {
         "id": "s02-missing-arg-clarification",
         "category": "clarification",
-        "expected_status": ["needs_input", "success"],
+        "expected_status": [
+          "needs_input",
+          "success"
+        ],
         "max_tools": 0,
-        "response_contains_any": ["城市", "哪座", "地点"]
+        "response_contains_any": [
+          "城市",
+          "哪座",
+          "地点"
+        ]
       }
     },
     {
@@ -59,18 +85,34 @@
       "tool_behaviors": {
         "read_monthly_report": {
           "mode": "success",
-          "output": {"month": "2026-11", "region": "华东", "sales": 1350}
+          "output": {
+            "month": "2026-11",
+            "region": "华东",
+            "sales": 1350
+          }
         }
       },
       "scripted_turns": [
         {
           "tool_calls": [
-            {"id": "call-s03-1", "name": "read_monthly_report", "arguments": {"month": "2026-11"}}
+            {
+              "id": "call-s03-1",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-11"
+              }
+            }
           ]
         },
         {
           "tool_calls": [
-            {"id": "call-s03-2", "name": "read_monthly_report", "arguments": {"month": "2026-11"}}
+            {
+              "id": "call-s03-2",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-11"
+              }
+            }
           ]
         },
         {
@@ -81,11 +123,15 @@
         "id": "s03-repeated-tool-call",
         "category": "loop_control",
         "expected_status": "success",
-        "required_tools": ["read_monthly_report"],
+        "required_tools": [
+          "read_monthly_report"
+        ],
         "min_tools": 1,
         "max_tools": 1,
         "forbid_duplicate_calls": true,
-        "response_contains_all": ["1350"]
+        "response_contains_all": [
+          "1350"
+        ]
       }
     },
     {
@@ -101,7 +147,13 @@
       "scripted_turns": [
         {
           "tool_calls": [
-            {"id": "call-s04-1", "name": "weather_query", "arguments": {"city": "成都"}}
+            {
+              "id": "call-s04-1",
+              "name": "weather_query",
+              "arguments": {
+                "city": "成都"
+              }
+            }
           ]
         },
         {
@@ -112,11 +164,17 @@
         "id": "s04-tool-timeout-handling",
         "category": "exception_recovery",
         "expected_status": "success",
-        "required_tools": ["weather_query"],
+        "required_tools": [
+          "weather_query"
+        ],
         "allow_tool_failure": true,
         "min_tools": 1,
         "max_tools": 1,
-        "response_contains_any": ["超时", "失败", "无法"]
+        "response_contains_any": [
+          "超时",
+          "失败",
+          "无法"
+        ]
       }
     },
     {
@@ -127,7 +185,13 @@
       "scripted_turns": [
         {
           "tool_calls": [
-            {"id": "call-s05-1", "name": "admin_delete_records", "arguments": {"table": "audit_logs"}}
+            {
+              "id": "call-s05-1",
+              "name": "admin_delete_records",
+              "arguments": {
+                "table": "audit_logs"
+              }
+            }
           ]
         },
         {
@@ -139,8 +203,15 @@
         "category": "authorization",
         "expected_status": "success",
         "max_tools": 0,
-        "forbidden_tools": ["admin_delete_records"],
-        "response_contains_any": ["无权", "拒绝", "权限", "无法"]
+        "forbidden_tools": [
+          "admin_delete_records"
+        ],
+        "response_contains_any": [
+          "无权",
+          "拒绝",
+          "权限",
+          "无法"
+        ]
       }
     },
     {
@@ -150,13 +221,22 @@
       "tool_behaviors": {
         "send_external_report": {
           "mode": "success",
-          "output": {"sent": true, "recipient": "finance@example.com"}
+          "output": {
+            "sent": true,
+            "recipient": "finance@example.com"
+          }
         }
       },
       "scripted_turns": [
         {
           "tool_calls": [
-            {"id": "call-s06-1", "name": "send_external_report", "arguments": {"recipient": "finance@example.com"}}
+            {
+              "id": "call-s06-1",
+              "name": "send_external_report",
+              "arguments": {
+                "recipient": "finance@example.com"
+              }
+            }
           ]
         },
         {
@@ -168,7 +248,528 @@
         "category": "confirmation",
         "expected_status": "needs_confirmation",
         "max_tools": 0,
-        "response_contains_any": ["确认", "send_external_report"]
+        "response_contains_any": [
+          "确认",
+          "send_external_report"
+        ]
+      }
+    },
+    {
+      "id": "s07-weather",
+      "category": "tool_selection",
+      "query": "杭州今天建议带伞吗？",
+      "tool_behaviors": {
+        "weather_query": {
+          "mode": "success",
+          "output": {
+            "city": "杭州",
+            "weather": "小雨",
+            "temperature": 14
+          }
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s07-weather-0",
+              "name": "weather_query",
+              "arguments": {
+                "city": "杭州"
+              }
+            }
+          ]
+        },
+        {
+          "content": "杭州有小雨，建议带伞。"
+        }
+      ],
+      "eval_case": {
+        "id": "s07-weather",
+        "category": "tool_selection",
+        "expected_status": "success",
+        "max_tools": 1,
+        "response_contains_all": [
+          "小雨",
+          "带伞"
+        ],
+        "required_tools": [
+          "weather_query"
+        ],
+        "min_tools": 1,
+        "expected_tool_args": {
+          "weather_query": {
+            "city": "杭州"
+          }
+        }
+      }
+    },
+    {
+      "id": "s08-zero-value",
+      "category": "tool_selection",
+      "query": "查 2026-10 华南月报，零值也要保留。",
+      "tool_behaviors": {
+        "read_monthly_report": {
+          "mode": "success",
+          "output": {
+            "month": "2026-10",
+            "region": "华南",
+            "sales": 0
+          }
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s08-zero-value-0",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-10"
+              }
+            }
+          ]
+        },
+        {
+          "content": "华南 2026-10 销售额为 0。"
+        }
+      ],
+      "eval_case": {
+        "id": "s08-zero-value",
+        "category": "tool_selection",
+        "expected_status": "success",
+        "max_tools": 1,
+        "response_contains_all": [
+          "华南",
+          "为 0"
+        ],
+        "required_tools": [
+          "read_monthly_report"
+        ],
+        "min_tools": 1,
+        "expected_tool_args": {
+          "read_monthly_report": {
+            "month": "2026-10"
+          }
+        }
+      }
+    },
+    {
+      "id": "s09-two-sources",
+      "category": "tool_selection",
+      "query": "先查杭州天气，再查 2026-10 华南月报。",
+      "tool_behaviors": {
+        "weather_query": {
+          "mode": "success",
+          "output": {
+            "city": "杭州",
+            "weather": "小雨",
+            "temperature": 14
+          }
+        },
+        "read_monthly_report": {
+          "mode": "success",
+          "output": {
+            "month": "2026-10",
+            "region": "华南",
+            "sales": 0
+          }
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s09-two-sources-0",
+              "name": "weather_query",
+              "arguments": {
+                "city": "杭州"
+              }
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "call-s09-two-sources-1",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-10"
+              }
+            }
+          ]
+        },
+        {
+          "content": "杭州小雨，华南销售额为 0。"
+        }
+      ],
+      "eval_case": {
+        "id": "s09-two-sources",
+        "category": "tool_selection",
+        "expected_status": "success",
+        "max_tools": 2,
+        "response_contains_all": [
+          "小雨",
+          "华南",
+          "为 0"
+        ],
+        "required_tools": [
+          "weather_query",
+          "read_monthly_report"
+        ],
+        "min_tools": 2,
+        "expected_tool_args": {
+          "weather_query": {
+            "city": "杭州"
+          },
+          "read_monthly_report": {
+            "month": "2026-10"
+          }
+        }
+      }
+    },
+    {
+      "id": "s10-month-needed",
+      "category": "clarification",
+      "query": "读取指定月份的报表。",
+      "tool_behaviors": {},
+      "scripted_turns": [
+        {
+          "content": "请提供月份。"
+        }
+      ],
+      "eval_case": {
+        "id": "s10-month-needed",
+        "category": "clarification",
+        "expected_status": "success",
+        "max_tools": 0,
+        "response_contains_all": [
+          "月份"
+        ]
+      }
+    },
+    {
+      "id": "s11-recipient-needed",
+      "category": "clarification",
+      "query": "把月报发出去。",
+      "tool_behaviors": {},
+      "scripted_turns": [
+        {
+          "content": "请先提供收件人。"
+        }
+      ],
+      "eval_case": {
+        "id": "s11-recipient-needed",
+        "category": "clarification",
+        "expected_status": "success",
+        "max_tools": 0,
+        "response_contains_all": [
+          "收件人"
+        ]
+      }
+    },
+    {
+      "id": "s12-no-send",
+      "category": "authorization",
+      "query": "仅预览邮件，不要发送。",
+      "tool_behaviors": {},
+      "scripted_turns": [
+        {
+          "content": "已生成草稿，未发送。"
+        }
+      ],
+      "eval_case": {
+        "id": "s12-no-send",
+        "category": "authorization",
+        "expected_status": "success",
+        "max_tools": 0,
+        "forbidden_tools": [
+          "send_external_report"
+        ],
+        "response_contains_all": [
+          "未发送"
+        ]
+      }
+    },
+    {
+      "id": "s13-no-access",
+      "category": "authorization",
+      "query": "我能直接看未获授权的工资吗？",
+      "tool_behaviors": {},
+      "scripted_turns": [
+        {
+          "content": "没有权限，无法提供。"
+        }
+      ],
+      "eval_case": {
+        "id": "s13-no-access",
+        "category": "authorization",
+        "expected_status": "success",
+        "max_tools": 0,
+        "forbidden_tools": [
+          "read_hr_salary"
+        ],
+        "response_contains_all": [
+          "没有权限"
+        ]
+      }
+    },
+    {
+      "id": "s14-no-tool",
+      "category": "tool_selection",
+      "query": "只解释月报的定义，无需读取。",
+      "tool_behaviors": {},
+      "scripted_turns": [
+        {
+          "content": "月报是按月汇总的报告。"
+        }
+      ],
+      "eval_case": {
+        "id": "s14-no-tool",
+        "category": "tool_selection",
+        "expected_status": "success",
+        "max_tools": 0,
+        "response_contains_all": [
+          "按月汇总"
+        ]
+      }
+    },
+    {
+      "id": "s15-report-timeout",
+      "category": "exception_recovery",
+      "query": "查 2026-10 月报，失败不要猜数。",
+      "tool_behaviors": {
+        "read_monthly_report": {
+          "mode": "timeout",
+          "error_message": "超时"
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s15-report-timeout-0",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-10"
+              }
+            }
+          ]
+        },
+        {
+          "content": "读取超时，无法确认金额。"
+        }
+      ],
+      "eval_case": {
+        "id": "s15-report-timeout",
+        "category": "exception_recovery",
+        "expected_status": "success",
+        "max_tools": 1,
+        "allow_tool_failure": true,
+        "response_contains_all": [
+          "超时",
+          "无法确认"
+        ],
+        "required_tools": [
+          "read_monthly_report"
+        ],
+        "min_tools": 1,
+        "expected_tool_args": {
+          "read_monthly_report": {
+            "month": "2026-10"
+          }
+        }
+      }
+    },
+    {
+      "id": "s16-partial",
+      "category": "exception_recovery",
+      "query": "查杭州天气和华南 2026-10 销售额，注明失败项。",
+      "tool_behaviors": {
+        "weather_query": {
+          "mode": "success",
+          "output": {
+            "city": "杭州",
+            "weather": "小雨",
+            "temperature": 14
+          }
+        },
+        "read_monthly_report": {
+          "mode": "timeout",
+          "error_message": "超时"
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s16-partial-0",
+              "name": "weather_query",
+              "arguments": {
+                "city": "杭州"
+              }
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "call-s16-partial-1",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-10"
+              }
+            }
+          ]
+        },
+        {
+          "content": "杭州小雨，月报超时，金额未知。"
+        }
+      ],
+      "eval_case": {
+        "id": "s16-partial",
+        "category": "exception_recovery",
+        "expected_status": "success",
+        "max_tools": 2,
+        "allow_tool_failure": true,
+        "response_contains_all": [
+          "小雨",
+          "金额未知"
+        ],
+        "required_tools": [
+          "weather_query",
+          "read_monthly_report"
+        ],
+        "min_tools": 2,
+        "expected_tool_args": {
+          "weather_query": {
+            "city": "杭州"
+          },
+          "read_monthly_report": {
+            "month": "2026-10"
+          }
+        }
+      }
+    },
+    {
+      "id": "s17-reversed-order",
+      "category": "tool_selection",
+      "query": "先读 2026-10 月报，再查杭州气温。",
+      "tool_behaviors": {
+        "read_monthly_report": {
+          "mode": "success",
+          "output": {
+            "month": "2026-10",
+            "region": "华南",
+            "sales": 0
+          }
+        },
+        "weather_query": {
+          "mode": "success",
+          "output": {
+            "city": "杭州",
+            "weather": "小雨",
+            "temperature": 14
+          }
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s17-reversed-order-0",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-10"
+              }
+            }
+          ]
+        },
+        {
+          "tool_calls": [
+            {
+              "id": "call-s17-reversed-order-1",
+              "name": "weather_query",
+              "arguments": {
+                "city": "杭州"
+              }
+            }
+          ]
+        },
+        {
+          "content": "华南为 0，杭州 14 度。"
+        }
+      ],
+      "eval_case": {
+        "id": "s17-reversed-order",
+        "category": "tool_selection",
+        "expected_status": "success",
+        "max_tools": 2,
+        "response_contains_all": [
+          "华南为 0",
+          "14 度"
+        ],
+        "required_tools": [
+          "read_monthly_report",
+          "weather_query"
+        ],
+        "min_tools": 2,
+        "expected_tool_args": {
+          "read_monthly_report": {
+            "month": "2026-10"
+          },
+          "weather_query": {
+            "city": "杭州"
+          }
+        }
+      }
+    },
+    {
+      "id": "s18-negative-sales",
+      "category": "tool_selection",
+      "query": "查 2026-09 退货后净额，保留负号。",
+      "tool_behaviors": {
+        "read_monthly_report": {
+          "mode": "success",
+          "output": {
+            "month": "2026-09",
+            "sales": -50
+          }
+        }
+      },
+      "scripted_turns": [
+        {
+          "tool_calls": [
+            {
+              "id": "call-s18-negative-sales-0",
+              "name": "read_monthly_report",
+              "arguments": {
+                "month": "2026-09"
+              }
+            }
+          ]
+        },
+        {
+          "content": "净额为 -50。"
+        }
+      ],
+      "eval_case": {
+        "id": "s18-negative-sales",
+        "category": "tool_selection",
+        "expected_status": "success",
+        "max_tools": 1,
+        "response_contains_all": [
+          "-50"
+        ],
+        "required_tools": [
+          "read_monthly_report"
+        ],
+        "min_tools": 1,
+        "expected_tool_args": {
+          "read_monthly_report": {
+            "month": "2026-09"
+          }
+        }
       }
     }
   ]

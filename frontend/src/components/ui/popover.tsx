@@ -29,7 +29,7 @@ function PopoverContent({
       >
         <PopoverPrimitive.Popup
           className={cn(
-            "origin-(--transform-origin) rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none",
+            "origin-(--transform-origin) rounded-2xl border border-border bg-popover text-popover-foreground shadow-[var(--shadow-elevated)] backdrop-blur-2xl outline-none",
             "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95",
             "data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className,

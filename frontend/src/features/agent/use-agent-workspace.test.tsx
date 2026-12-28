@@ -53,11 +53,37 @@ vi.mock("@/lib/stream/client", () => ({
   streamAgentRun: vi.fn(),
 }));
 
+vi.mock("@/features/auth/auth-provider", () => ({
+  useAuth: () => ({
+    user: { id: "default", email: "admin@test.local", display_name: "Admin", role: "owner", status: "active", is_owner: true },
+  }),
+}));
+
+import { streamAgentRun } from "@/lib/stream/client";
 import { useAgentWorkspace } from "./use-agent-workspace";
 
 afterEach(() => {
   listSessions.mockClear();
   window.localStorage.clear();
+});
+
+it("网络失败后重试保留原请求编号", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const stream = vi.mocked(streamAgentRun);
+  stream.mockClear().mockRejectedValue(new Error("网络中断"));
+  const { result, unmount } = renderHook(() => useAgentWorkspace("s1"), { wrapper });
+  await act(async () => { await result.current.sendQuery("比较两期月报差额生成 Excel"); });
+  await act(async () => { await result.current.retryLastQuery(); });
+  expect(stream).toHaveBeenCalledTimes(2);
+  const requests = stream.mock.calls.map(([request]) => request.client_request_id);
+  expect(requests[0]).toBeTruthy();
+  expect(requests[1]).toEqual(requests[0]);
+  unmount();
+  client.clear();
+  stream.mockReset();
 });
 
 describe("会话无限分页", () => {

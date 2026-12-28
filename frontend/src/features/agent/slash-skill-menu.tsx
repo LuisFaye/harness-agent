@@ -104,13 +104,16 @@ export function useSlashSkillMenu({
   onDraftChange,
 }: UseSlashSkillMenuOptions) {
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [dismissedSignature, setDismissedSignature] = useState<string | null>(null);
   const skillsQuery = useQuery({ queryKey: ["skills"], queryFn: listSkills });
   const skills = skillsQuery.data?.items ?? [];
   const slashMatch = activeSlashToken(draft, cursorPosition);
   const slashToken = slashMatch?.token ?? null;
+  const currentSignature = slashMatch ? `${slashMatch.start}:${slashMatch.token}` : null;
+  const isDismissed = currentSignature !== null && dismissedSignature === currentSignature;
   const items = useMemo(
-    () => (slashToken === null ? [] : matchSkillMenuItems(skills, slashToken)),
-    [skills, slashToken],
+    () => (slashToken === null || isDismissed ? [] : matchSkillMenuItems(skills, slashToken)),
+    [isDismissed, skills, slashToken],
   );
   const safeHighlight = items.length
     ? Math.min(highlightedIndex, items.length - 1)
@@ -124,19 +127,19 @@ export function useSlashSkillMenu({
     onDraftChange(nextDraft);
     onCursorRestore?.(nextCursor);
     setHighlightedIndex(0);
+    setDismissedSignature(null);
   }, [draft, onCursorRestore, onDraftChange, slashMatch]);
 
-  const dismissSlashToken = useCallback(() => {
-    if (!slashMatch) {
+  const dismissSlashMenu = useCallback(() => {
+    if (!currentSignature) {
       return;
     }
-    onDraftChange(`${draft.slice(0, slashMatch.start)}${draft.slice(slashMatch.end)}`);
-    onCursorRestore?.(slashMatch.start);
+    setDismissedSignature(currentSignature);
     setHighlightedIndex(0);
-  }, [draft, onCursorRestore, onDraftChange, slashMatch]);
+  }, [currentSignature]);
 
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!slashMatch) {
+    if (!slashMatch || isDismissed) {
       return false;
     }
     if (items.length) {
@@ -162,11 +165,11 @@ export function useSlashSkillMenu({
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      dismissSlashToken();
+      dismissSlashMenu();
       return true;
     }
     return false;
-  }, [dismissSlashToken, insertSkill, items, safeHighlight, slashMatch]);
+  }, [dismissSlashMenu, insertSkill, isDismissed, items, safeHighlight, slashMatch]);
 
   useEffect(() => {
     setHighlightedIndex(0);
@@ -177,7 +180,7 @@ export function useSlashSkillMenu({
     highlightedIndex: safeHighlight,
     insertSkill,
     isLoading: skillsQuery.isLoading,
-    isOpen: slashMatch !== null,
+    isOpen: slashMatch !== null && !isDismissed,
     items,
     setHighlightedIndex,
   };
@@ -193,7 +196,7 @@ export function SlashSkillMenu({
   return (
     <div
       aria-label="可选技能"
-      className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-48 overflow-y-auto rounded-2xl border border-border bg-popover/98 p-1.5 shadow-xl backdrop-blur-md"
+      className="liquid-glass absolute inset-x-0 bottom-full z-20 mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
       role="listbox"
     >
       {isLoading ? (

@@ -34,6 +34,7 @@ export const automationDeliverySchema = z.object({
   trigger_source: z.string(),
   scheduled_for_utc: z.string().nullable().optional(),
   task_id: z.string().nullable().optional(),
+  confirmation_id: z.string().nullish(),
   status: z.string(),
   summary: z.string().default(""),
   error_message: z.string().nullable().optional(),
@@ -86,6 +87,8 @@ export const automationNotificationSchema = z.object({
   current_artifact_id: z.string().nullable().optional(),
   previous_artifact_id: z.string().nullable().optional(),
   read: z.boolean(),
+  result_verification: z.string().optional(),
+  result_verification_label: z.string().nullable().optional(),
   created_at: z.string(),
 });
 
@@ -95,12 +98,17 @@ export const automationNotificationListSchema = z.object({
 });
 
 export const automationHealthSchema = z.object({
+  scope: z.string().optional(),
   scheduler_backend: z.string(),
   agno_scheduler_status: z.string(),
+  executor_ready: z.boolean().optional(),
+  scheduled_execution_enabled: z.boolean().optional(),
   total_plans: z.number(),
   enabled_plans: z.number(),
   paused_plans: z.number(),
   due_backlog: z.number(),
+  verified_completed_deliveries: z.number().optional(),
+  unverified_legacy_deliveries: z.number().optional(),
   worker_heartbeat: z.string(),
   checked_at_utc: z.string(),
   recent_failures: z.array(
@@ -108,6 +116,8 @@ export const automationHealthSchema = z.object({
       plan_id: z.string(),
       plan_name: z.string(),
       delivery_id: z.string(),
+      task_id: z.string().nullish(),
+      confirmation_id: z.string().nullish(),
       status: z.string(),
       error_message: z.string().nullable().optional(),
       created_at: z.string(),
@@ -140,6 +150,7 @@ export function createAutomationPlan(payload: {
   enabled: boolean;
   notify_policy: "always" | "change_only";
   requires_confirmation: boolean;
+  input_sources: string[];
 }) {
   return requestJson("/automations", automationPlanSchema, {
     method: "POST",
@@ -159,6 +170,8 @@ export function runAutomationNow(planId: string) {
     z.object({
       plan_id: z.string(),
       delivery_id: z.string(),
+      task_id: z.string().nullish(),
+      confirmation_id: z.string().nullish(),
       status: z.string(),
       diff_summary: z.string().nullable().optional(),
       error_message: z.string().nullable().optional(),

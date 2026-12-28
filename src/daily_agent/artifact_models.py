@@ -31,6 +31,7 @@ class ArtifactPublic(BaseModel):
     由前端配合 API 基地址使用。
     """
 
+    deliverable_id: str | None = Field(default=None, description="关联版本历史的稳定编号。未登记版本时为空。")
     artifact_id: str = Field(
         min_length=32,
         max_length=32,

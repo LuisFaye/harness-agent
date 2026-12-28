@@ -77,7 +77,7 @@ describe("Phase 2.4 TaskPlanPanel UI", () => {
     const onRetryStep = vi.fn();
     const onCancelQueued = vi.fn();
 
-    render(
+    const { rerender } = render(
       <TaskPlanPanel
         onAmend={onAmend}
         onCancelQueued={onCancelQueued}
@@ -100,6 +100,9 @@ describe("Phase 2.4 TaskPlanPanel UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /取消排队：完成后帮我查明天北京天气/ }));
     expect(onCancelQueued).toHaveBeenCalledWith("inst-q-1");
 
+    // 失败任务需要先重试回到可执行态，终态不能继续接收要求。
+    expect(screen.queryByLabelText("向当前任务补充要求")).not.toBeInTheDocument();
+    rerender(<TaskPlanPanel task={{ ...sampleTask(), status: "queued" }} onAmend={onAmend} onQueue={onQueue} />);
     // 立即补充要求
     const input = screen.getByLabelText("向当前任务补充要求");
     fireEvent.change(input, { target: { value: "保留两位小数" } });
@@ -112,5 +115,80 @@ describe("Phase 2.4 TaskPlanPanel UI", () => {
     fireEvent.change(qInput, { target: { value: "解释索引原理" } });
     fireEvent.click(screen.getByRole("button", { name: "排队" }));
     expect(onQueue).toHaveBeenCalledWith("解释索引原理");
+  });
+
+  it("渲染多智能体成员卡片并支持查看依据与受控单成员取消", () => {
+    const onInspectMember = vi.fn();
+    const onCancelMember = vi.fn();
+    const collabTask: TaskRecord = {
+      ...sampleTask(),
+      status: "running",
+      execution_kind: "team_coordinate",
+      team_mode: "coordinate",
+      route_reason: "检测到两份待核对资料，启动原生 Agno Team 顺序多成员协作核对",
+      allowed_actions: ["cancel", "amend", "queue", "cancel_member", "inspect_member"],
+      verified_step_count: 1,
+      required_step_count: 3,
+      member_runs: [
+        {
+          member_run_id: "mrun-s1",
+          member_instance_id: "contract-reader",
+          step_id: "s1",
+          profile_id: "document",
+          profile_revision: 1,
+          role: "document",
+          display_name: "合同核对员",
+          attempt_no: 1,
+          scope_summary: "合同.pdf（版本 abc12345）",
+          bound_file_ids: ["f1"],
+          state: "completed",
+          tool_call_count: 2,
+          finding_count: 2,
+          evidence_refs: ["ev-01"],
+          missing: [],
+          cancel_requested: false,
+          plan_version: 1,
+          updated_at: "2026-12-26T10:00:00Z",
+        },
+        {
+          member_run_id: "mrun-s2",
+          member_instance_id: "minutes-reader",
+          step_id: "s2",
+          profile_id: "document",
+          profile_revision: 1,
+          role: "document",
+          display_name: "纪要核对员",
+          attempt_no: 1,
+          scope_summary: "验收纪要.pdf（版本 def67890）",
+          bound_file_ids: ["f2"],
+          state: "running",
+          tool_call_count: 1,
+          finding_count: 0,
+          evidence_refs: [],
+          missing: [],
+          cancel_requested: false,
+          plan_version: 1,
+          updated_at: "2026-12-26T10:00:01Z",
+        },
+      ],
+    };
+
+    render(
+      <TaskPlanPanel
+        onCancelMember={onCancelMember}
+        onInspectMember={onInspectMember}
+        task={collabTask}
+      />,
+    );
+
+    expect(screen.getByText("多成员核对")).toBeInTheDocument();
+    expect(screen.getByText("合同核对员")).toBeInTheDocument();
+    expect(screen.getByText("纪要核对员")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看依据" }));
+    expect(onInspectMember).toHaveBeenCalledWith("mrun-s1");
+
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(onCancelMember).toHaveBeenCalledWith("mrun-s2");
   });
 });

@@ -1,5 +1,5 @@
 .conversation-workspace {
-  --conversation-width: 720px;
+  --conversation-width: 740px;
   background: transparent;
 }
 
@@ -9,101 +9,162 @@
 
 .conversation-workspace > div > header {
   min-height: 52px;
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-  padding-inline: clamp(14px, 2.5vw, 24px);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.065);
+  padding-inline: clamp(16px, 2.5vw, 26px);
 }
 
 .dark .conversation-workspace > div > header {
-  background: rgba(15, 23, 42, 0.68);
-  border-bottom-color: rgba(148, 163, 184, 0.14);
+  background: rgba(13, 17, 26, 0.74);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
 }
 
 .conversation-composer {
   width: 100%;
   max-width: var(--conversation-width);
   margin-inline: auto;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
   background: transparent;
 }
 
 .conversation-composer form {
   position: relative;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(251, 253, 255, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border-radius: 20px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
   box-shadow:
-    0 8px 24px -8px rgba(15, 23, 42, 0.06),
-    0 2px 6px -2px rgba(15, 23, 42, 0.03);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+    0 14px 36px -14px rgba(15, 23, 42, 0.1),
+    0 2px 8px -2px rgba(15, 23, 42, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.conversation-composer form:focus-within {
+  border-color: rgba(29, 140, 248, 0.42);
+  box-shadow:
+    0 16px 40px -14px rgba(15, 23, 42, 0.12),
+    0 4px 12px -4px rgba(29, 140, 248, 0.12),
+    0 0 0 3px rgba(29, 140, 248, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
 .dark .conversation-composer form {
-  background: rgba(15, 23, 42, 0.82);
-  border-color: rgba(148, 163, 184, 0.2);
+  background: linear-gradient(180deg, rgba(22, 28, 42, 0.92) 0%, rgba(16, 21, 32, 0.88) 100%);
+  border-color: rgba(255, 255, 255, 0.11);
   box-shadow:
-    0 10px 28px -8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+    0 18px 42px -12px rgba(0, 0, 0, 0.56),
+    0 3px 10px -3px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.dark .conversation-composer form:focus-within {
+  border-color: rgba(59, 158, 255, 0.48);
+  box-shadow:
+    0 20px 46px -12px rgba(0, 0, 0, 0.65),
+    0 0 0 3px rgba(59, 158, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .conversation-composer textarea {
-  min-height: 36px;
-  font-size: 13.5px;
-  line-height: 1.55;
+  min-height: 38px;
+  font-size: 13.75px;
+  line-height: 1.58;
 }
 
 .composer-attachments {
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
   max-height: min(24dvh, 132px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
 }
 
 .composer-attachment-chip {
   max-width: min(100%, 220px);
 }
 
+/* 欢迎页灵感卡片：克制的白瓷玻璃与细腻微浮反馈 */
+.welcome-card {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 254, 0.78) 100%);
+  box-shadow:
+    0 2px 8px -3px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
+}
+
+.welcome-card:hover {
+  transform: translateY(-1.5px);
+  border-color: rgba(29, 140, 248, 0.3);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 12px 26px -12px rgba(15, 23, 42, 0.1),
+    0 2px 8px -2px rgba(29, 140, 248, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .welcome-card {
+  border-color: rgba(255, 255, 255, 0.085);
+  background: linear-gradient(180deg, rgba(24, 31, 46, 0.74) 0%, rgba(17, 23, 35, 0.66) 100%);
+  box-shadow:
+    0 4px 14px -4px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dark .welcome-card:hover {
+  border-color: rgba(59, 158, 255, 0.36);
+  background: linear-gradient(180deg, rgba(29, 38, 56, 0.88) 0%, rgba(20, 27, 41, 0.8) 100%);
+  box-shadow:
+    0 14px 30px -10px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
 .conversation-message .markdown-content {
-  font-size: 13.75px;
-  line-height: 1.68;
-  letter-spacing: 0.002em;
+  font-size: 14px;
+  line-height: 1.72;
+  letter-spacing: -0.004em;
 }
 
 .conversation-message .markdown-content h2 {
   margin-top: 1.25rem;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.018em;
 }
 
 .conversation-message .markdown-content blockquote {
-  border-left-color: rgba(14, 165, 233, 0.4);
-  border-radius: 0 8px 8px 0;
-  background: rgba(241, 245, 249, 0.6);
-  padding: 6px 12px;
+  border-left-color: rgba(29, 140, 248, 0.45);
+  border-radius: 0 10px 10px 0;
+  background: rgba(241, 245, 249, 0.65);
+  padding: 7px 14px;
 }
 
 .dark .conversation-message .markdown-content blockquote {
-  background: rgba(30, 41, 59, 0.5);
+  background: rgba(30, 41, 59, 0.48);
 }
 
 .conversation-message.is-user > div:first-child {
-  border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(241, 245, 249, 0.85);
-  padding: 8px 14px;
-  font-size: 13.5px;
-  line-height: 1.6;
+  border-radius: 18px 18px 6px 18px;
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  background: linear-gradient(180deg, rgba(242, 246, 252, 0.95) 0%, rgba(235, 241, 250, 0.88) 100%);
+  box-shadow:
+    0 2px 6px -2px rgba(15, 23, 42, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  padding: 9px 15px;
+  font-size: 13.75px;
+  line-height: 1.62;
   color: #0f172a;
 }
 
 .dark .conversation-message.is-user > div:first-child {
-  border-color: rgba(148, 163, 184, 0.2);
-  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(255, 255, 255, 0.09);
+  background: linear-gradient(180deg, rgba(32, 42, 61, 0.9) 0%, rgba(25, 33, 49, 0.84) 100%);
+  box-shadow:
+    0 4px 12px -4px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
   color: #f1f5f9;
 }
 
@@ -116,7 +177,7 @@
 .conversation-actions button {
   min-width: 26px;
   min-height: 26px;
-  border-radius: 6px;
+  border-radius: 7px;
 }
 
 .answer-activity {
@@ -124,18 +185,18 @@
   align-items: center;
   gap: 6px;
   border-radius: 99px;
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  background: rgba(224, 242, 254, 0.55);
-  padding: 2px 8px;
-  color: #0284c7;
+  border: 1px solid rgba(29, 140, 248, 0.24);
+  background: rgba(29, 140, 248, 0.08);
+  padding: 2px 9px;
+  color: var(--primary);
   font-size: 11px;
   font-weight: 500;
 }
 
 .dark .answer-activity {
-  background: rgba(14, 116, 144, 0.25);
-  border-color: rgba(56, 189, 248, 0.3);
-  color: #7dd3fc;
+  background: rgba(59, 158, 255, 0.14);
+  border-color: rgba(59, 158, 255, 0.28);
+  color: #7cc0ff;
 }
 
 .answer-activity-dot {
@@ -156,12 +217,12 @@
 .answer-placeholder span {
   height: 7px;
   border-radius: 99px;
-  background: rgba(226, 232, 240, 0.75);
+  background: rgba(203, 213, 225, 0.65);
   animation: answer-breathe 1.5s ease-in-out infinite;
 }
 
 .dark .answer-placeholder span {
-  background: rgba(51, 65, 85, 0.65);
+  background: rgba(51, 65, 85, 0.6);
 }
 
 .answer-placeholder span:nth-child(2) { width: 82%; }
@@ -187,7 +248,7 @@
   flex-shrink: 0;
   border-radius: 999px;
   background: var(--primary);
-  box-shadow: 0 0 8px rgba(14, 165, 233, 0.55);
+  box-shadow: 0 0 8px rgba(29, 140, 248, 0.45);
 }
 
 .execution-orb::after {
@@ -231,8 +292,8 @@
   width: 1px;
   background: linear-gradient(
     180deg,
-    rgba(148, 163, 184, 0.42) 0%,
-    rgba(148, 163, 184, 0.22) 85%,
+    rgba(148, 163, 184, 0.38) 0%,
+    rgba(148, 163, 184, 0.18) 85%,
     transparent 100%
   );
 }
@@ -240,8 +301,8 @@
 .dark .execution-thread::before {
   background: linear-gradient(
     180deg,
-    rgba(148, 163, 184, 0.32) 0%,
-    rgba(148, 163, 184, 0.14) 85%,
+    rgba(148, 163, 184, 0.28) 0%,
+    rgba(148, 163, 184, 0.12) 85%,
     transparent 100%
   );
 }
@@ -297,7 +358,7 @@
 
 @media (max-width: 639px) {
   .conversation-workspace > div > header { min-height: 48px; }
-  .conversation-message .markdown-content { font-size: 13.5px; line-height: 1.65; }
+  .conversation-message .markdown-content { font-size: 13.75px; line-height: 1.68; }
   .conversation-composer textarea { min-height: 36px; }
   .conversation-message [aria-label="执行过程"] button { min-height: 28px; }
 }
@@ -308,6 +369,7 @@
   .execution-orb::after,
   .execution-ticker-text { animation: none; }
   .conversation-composer form,
+  .welcome-card,
   .execution-panel { transition: none; }
 }
 
@@ -315,8 +377,38 @@
   max-width: var(--conversation-width);
 }
 
+.conversation-composer.is-dock {
+  position: relative;
+  max-width: var(--conversation-width);
+}
+
+.conversation-composer.is-dock::before {
+  content: "";
+  position: absolute;
+  inset: -26px 0 auto 0;
+  height: 26px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.86) 100%);
+}
+
+.dark .conversation-composer.is-dock::before {
+  background: linear-gradient(180deg, rgba(13, 18, 28, 0) 0%, rgba(13, 18, 28, 0.9) 100%);
+}
+
 .conversation-message {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+  animation: message-glide-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes message-glide-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .conversation-message.is-user {
@@ -324,13 +416,13 @@
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 5px;
   row-gap: 2px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .conversation-message.is-user > div:first-child {
   grid-column: 1 / -1;
   justify-self: end;
-  padding: 8px 13px;
+  padding: 9px 15px;
 }
 
 .conversation-message.is-user > div:nth-child(2) {

@@ -1,10 +1,21 @@
 import { PageHeader } from "@/components/layout/page-header";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Blocks, Database, RefreshCw, ServerCog, Wrench } from "lucide-react";
+import { Blocks, Bot, Database, RefreshCw, ServerCog, Wrench } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/features/management/confirm-dialog";
+import {
+  createAgentProfile,
+  listAgentProfiles,
+  rollbackAgentProfile,
+  trialAgentProfile,
+  updateAgentProfile,
+  type AgentProfile,
+  type AgentProfileTrialResult,
+} from "@/lib/api/agent-profiles";
+import { cn } from "@/lib/utils";
 import {
   adoptSkill,
   deleteMcpServer,
@@ -27,24 +38,101 @@ import {
 } from "@/lib/api/management";
 import type { DatabaseConnection, McpServer, SkillSummary, ToolDefinition } from "@/lib/api/management-schemas";
 
+import { AgentProfilesPanel } from "./agent-profiles-panel";
 import { DatabaseConnectionsPanel } from "./database-connections-panel";
 import { McpPanel } from "./mcp-panel";
 import { SkillDetailDialog } from "./skill-detail-dialog";
 import { SkillsPanel } from "./skills-panel";
 import { ToolsPanel } from "./tools-panel";
 
-type CapabilityTab = "tools" | "skills" | "database" | "mcp";
+type CapabilityTab = "tools" | "skills" | "agents" | "database" | "mcp";
+
+function parseCapabilityTab(value: string | null): CapabilityTab {
+  if (value === "skills" || value === "agents" || value === "database" || value === "mcp") {
+    return value;
+  }
+  return "tools";
+}
 
 export function CapabilitiesPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<CapabilityTab>("tools");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState<CapabilityTab>(() => parseCapabilityTab(searchParams.get("tab")));
   const [notice, setNotice] = useState<string | null>(null);
+
+  function selectTab(nextTab: CapabilityTab) {
+    setTab(nextTab);
+    setNotice(null);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === "tools") {
+      nextParams.delete("tab");
+    } else {
+      nextParams.set("tab", nextTab);
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
   const [selectedSkill, setSelectedSkill] = useState<SkillSummary | null>(null);
   const [deleteSkillTarget, setDeleteSkillTarget] = useState<SkillSummary | null>(null);
+  const [profileTrialResult, setProfileTrialResult] = useState<AgentProfileTrialResult | null>(null);
   const toolsQuery = useQuery({ queryKey: ["tools"], queryFn: listTools });
   const skillsQuery = useQuery({ queryKey: ["skills"], queryFn: listSkills });
+  const profilesQuery = useQuery({ queryKey: ["agent-profiles"], queryFn: listAgentProfiles, retry: false });
   const mcpQuery = useQuery({ queryKey: ["mcp-servers"], queryFn: listMcpServers });
   const databaseQuery = useQuery({ queryKey: ["database-connections"], queryFn: listDatabaseConnections });
+
+  const profileMutation = useMutation({
+    mutationFn: async (
+      variables:
+        | { kind: "clone"; source: AgentProfile; name: string; allowed_tools: string[] }
+        | {
+            kind: "update";
+            profile: AgentProfile;
+            patch: { name?: string; model_ref?: string; allowed_tools?: string[]; enabled?: boolean; change_note?: string };
+          }
+        | { kind: "rollback"; profile: AgentProfile; targetRevision: number }
+        | { kind: "trial"; profile: AgentProfile },
+    ) => {
+      if (variables.kind === "clone") {
+        return {
+          kind: "profile" as const,
+          res: await createAgentProfile({
+            name: variables.name,
+            role: variables.source.role,
+            clone_from: variables.source.profile_id,
+            allowed_tools: variables.allowed_tools,
+          }),
+        };
+      }
+      if (variables.kind === "update") {
+        return {
+          kind: "profile" as const,
+          res: await updateAgentProfile(variables.profile.profile_id, {
+            expected_revision: variables.profile.revision,
+            ...variables.patch,
+          }),
+        };
+      }
+      if (variables.kind === "rollback") {
+        return {
+          kind: "profile" as const,
+          res: await rollbackAgentProfile(variables.profile.profile_id, variables.targetRevision),
+        };
+      }
+      return {
+        kind: "trial" as const,
+        res: await trialAgentProfile(variables.profile.profile_id, "核对授权资料并验证工具边界"),
+      };
+    },
+    onSuccess: async (out) => {
+      if (out.kind === "trial") {
+        setProfileTrialResult(out.res);
+        setNotice(`已完成 ${out.res.name || out.res.profile_id} 试运行。`);
+      } else {
+        setNotice(`角色 ${out.res.profile.name} 已更新至 v${out.res.profile.revision}。`);
+        await queryClient.invalidateQueries({ queryKey: ["agent-profiles"] });
+      }
+    },
+  });
   const skillDetailQuery = useQuery({
     queryKey: ["skill-detail", selectedSkill?.name],
     queryFn: () => getSkillDetail(selectedSkill!.name),
@@ -183,9 +271,10 @@ export function CapabilitiesPage() {
     || skillMutation.error
     || skillImportMutation.error
     || skillDeleteMutation.error
-    || mcpMutation.error;
+    || mcpMutation.error
+    || profileMutation.error;
   const effectiveMutationError = mutationError || databaseMutation.error;
-  const refreshing = toolsQuery.isFetching || skillsQuery.isFetching || mcpQuery.isFetching || databaseQuery.isFetching;
+  const refreshing = toolsQuery.isFetching || skillsQuery.isFetching || profilesQuery.isFetching || mcpQuery.isFetching || databaseQuery.isFetching;
   const tools = toolsQuery.data?.items ?? [];
   const skills = skillsQuery.data?.items ?? [];
   const servers = mcpQuery.data ?? [];
@@ -216,11 +305,12 @@ export function CapabilitiesPage() {
         </Button>
       </PageHeader>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Summary icon={<Wrench />} label="Agent Tools" value={`${tools.filter((item) => item.available).length}/${tools.length}`} />
-        <Summary icon={<Blocks />} label="可调用 Skills" value={`${skills.filter((item) => item.callable_by_agent).length}/${skills.length}`} />
-        <Summary icon={<Database />} label="数据库连接" value={`${databases.filter((item) => item.status === "connected").length}/${databases.length}`} />
-        <Summary icon={<ServerCog />} label="已连接 MCP" value={`${servers.filter((item) => item.status === "connected").length}/${servers.length}`} />
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Summary active={tab === "tools"} icon={<Wrench />} label="Agent Tools" onClick={() => selectTab("tools")} value={`${tools.filter((item) => item.available).length}/${tools.length}`} />
+        <Summary active={tab === "skills"} icon={<Blocks />} label="可调用 Skills" onClick={() => selectTab("skills")} value={`${skills.filter((item) => item.callable_by_agent).length}/${skills.length}`} />
+        <Summary active={tab === "agents"} icon={<Bot />} label="协作智能体" onClick={() => selectTab("agents")} value={`${(profilesQuery.data?.items ?? []).filter((item) => item.enabled).length}/${(profilesQuery.data?.items ?? []).length}`} />
+        <Summary active={tab === "database"} icon={<Database />} label="数据库连接" onClick={() => selectTab("database")} value={`${databases.filter((item) => item.status === "connected").length}/${databases.length}`} />
+        <Summary active={tab === "mcp"} icon={<ServerCog />} label="已连接 MCP" onClick={() => selectTab("mcp")} value={`${servers.filter((item) => item.status === "connected").length}/${servers.length}`} />
       </div>
 
       {notice ? <div className="mt-5 rounded-xl border border-success/25 bg-success/5 px-4 py-3 text-sm text-success" role="status">{notice}</div> : null}
@@ -228,29 +318,23 @@ export function CapabilitiesPage() {
 
       <div
         aria-label="能力类型"
-        className="mt-6 inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-border/85 bg-muted/65 p-1 shadow-2xs"
+        className="liquid-segmented mt-6 max-w-full overflow-x-auto"
         role="tablist"
       >
         {([
           ["tools", "Tool"],
           ["skills", "Skill"],
+          ["agents", "智能体"],
           ["database", "数据库连接"],
           ["mcp", "MCP"],
         ] as const).map(([value, label]) => (
           <button
             aria-controls={`capability-panel-${value}`}
             aria-selected={tab === value}
-            className={`min-h-9.5 shrink-0 rounded-xl px-4 text-sm font-medium whitespace-nowrap transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              tab === value
-                ? "bg-card font-semibold text-primary shadow-xs"
-                : "text-muted-foreground hover:bg-card/60 hover:text-foreground"
-            }`}
+            className="liquid-segmented-tab shrink-0"
             id={`capability-tab-${value}`}
             key={value}
-            onClick={() => {
-              setTab(value);
-              setNotice(null);
-            }}
+            onClick={() => selectTab(value)}
             role="tab"
             type="button"
           >
@@ -287,6 +371,38 @@ export function CapabilitiesPage() {
                 skillImportMutation.mutate(path);
               }}
               onSelect={setSelectedSkill}
+            />
+          </QueryPanel>
+        ) : null}
+        {tab === "agents" ? (
+          <QueryPanel error={profilesQuery.error?.message} loading={profilesQuery.isLoading}>
+            <AgentProfilesPanel
+              busyProfileId={
+                profileMutation.isPending
+                  ? ("profile" in profileMutation.variables
+                    ? profileMutation.variables.profile.profile_id
+                    : profileMutation.variables.source.profile_id)
+                  : null
+              }
+              canManage={Boolean(profilesQuery.data?.can_manage)}
+              items={profilesQuery.data?.items ?? []}
+              onClone={(source, name, allowedTools) => {
+                setNotice(null);
+                profileMutation.mutate({ kind: "clone", source, name, allowed_tools: allowedTools });
+              }}
+              onRollback={(profile, targetRevision) => {
+                setNotice(null);
+                profileMutation.mutate({ kind: "rollback", profile, targetRevision });
+              }}
+              onTrial={(profile) => {
+                setNotice(null);
+                profileMutation.mutate({ kind: "trial", profile });
+              }}
+              onUpdate={(profile, patch) => {
+                setNotice(null);
+                profileMutation.mutate({ kind: "update", profile, patch });
+              }}
+              trialResult={profileTrialResult}
             />
           </QueryPanel>
         ) : null}
@@ -352,9 +468,29 @@ export function CapabilitiesPage() {
   );
 }
 
-function Summary({ icon, label, value }: { icon: React.ReactElement; label: string; value: string }) {
+function Summary({
+  active,
+  icon,
+  label,
+  onClick,
+  value,
+}: {
+  active: boolean;
+  icon: React.ReactElement;
+  label: string;
+  onClick: () => void;
+  value: string;
+}) {
   return (
-    <article className="flex items-center gap-3.5 rounded-2xl border border-border/85 bg-card p-4 shadow-2xs transition-all duration-150 hover:border-primary/25 hover:shadow-xs">
+    <button
+      aria-pressed={active}
+      className={cn(
+        "flex w-full items-center gap-3.5 rounded-2xl border bg-card p-4 text-left shadow-2xs transition-all duration-150 hover:border-primary/35 hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active ? "border-primary/45 ring-2 ring-primary/12" : "border-border/85",
+      )}
+      onClick={onClick}
+      type="button"
+    >
       <span
         aria-hidden="true"
         className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/15 bg-primary-soft text-primary shadow-2xs [&>svg]:size-5"
@@ -365,7 +501,7 @@ function Summary({ icon, label, value }: { icon: React.ReactElement; label: stri
         <strong className="block text-2xl leading-7 font-semibold tracking-tight text-foreground tabular-nums">{value}</strong>
         <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground">{label}</span>
       </div>
-    </article>
+    </button>
   );
 }
 

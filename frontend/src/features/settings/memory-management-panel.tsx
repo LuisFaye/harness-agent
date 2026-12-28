@@ -165,25 +165,20 @@ export function MemoryManagementPanel() {
       </div>
 
       {/* 说明提示条：区分删除记忆与保留历史原文 */}
-      <div className="flex items-start gap-2.5 rounded-2xl border border-sky-400/25 bg-sky-50/70 px-4 py-3 text-xs leading-relaxed text-sky-900/85 shadow-xs backdrop-blur-md dark:border-sky-400/20 dark:bg-sky-950/35 dark:text-sky-100/85">
+      <div className="flex items-start gap-2.5 rounded-2xl border border-border bg-muted/40 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
         <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
         <span>{notice}</span>
       </div>
 
       {/* 筛选工具栏 */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/75 p-4 shadow-sm backdrop-blur-xl dark:border-slate-700/50 dark:bg-slate-900/65 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="按作用域筛选记忆">
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="liquid-segmented flex-wrap" role="tablist" aria-label="按作用域筛选记忆">
           {SCOPE_OPTIONS.map((opt) => {
             const active = scopeFilter === opt.value;
             return (
               <button
                 aria-selected={active}
-                className={cn(
-                  "rounded-xl px-3 py-1.5 text-xs font-medium transition-all",
-                  active
-                    ? "bg-primary text-primary-foreground shadow-sm shadow-sky-500/25"
-                    : "border border-transparent bg-muted/50 text-muted-foreground hover:border-border/70 hover:bg-background/80 hover:text-foreground",
-                )}
+                className="liquid-segmented-tab"
                 key={opt.value || "all"}
                 onClick={() => setScopeFilter(opt.value)}
                 role="tab"
@@ -203,7 +198,7 @@ export function MemoryManagementPanel() {
             />
             <input
               aria-label="搜索记忆内容"
-              className="h-9 w-full rounded-xl border border-border/70 bg-background/80 pr-3 pl-8 text-xs text-foreground outline-none transition-all focus:border-primary/60 focus:ring-2 focus:ring-primary/20"
+              className="h-9 w-full rounded-xl border border-border bg-background pr-3 pl-8 text-xs text-foreground shadow-2xs outline-none transition-all focus:border-primary/50 focus:ring-2 focus:ring-ring/25"
               onChange={(event) => setKeyword(event.target.value)}
               placeholder="搜索偏好、事实或来源..."
               type="search"
@@ -211,7 +206,7 @@ export function MemoryManagementPanel() {
             />
           </div>
           <Button
-            className="h-9 rounded-xl px-3.5 text-xs shadow-sm shadow-sky-500/15"
+            className="h-9 rounded-xl px-3.5 text-xs"
             onClick={() => setCreateOpen((prev) => !prev)}
             type="button"
             variant={createOpen ? "outline" : "default"}
@@ -225,7 +220,7 @@ export function MemoryManagementPanel() {
       {/* 新增记忆折叠面板 */}
       {createOpen ? (
         <form
-          className="space-y-3 rounded-2xl border border-primary/25 bg-white/85 p-4 shadow-md shadow-sky-500/10 backdrop-blur-xl dark:border-sky-400/25 dark:bg-slate-900/80"
+          className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xs"
           onSubmit={handleCreateSubmit}
         >
           <div className="grid gap-3 sm:grid-cols-3">
@@ -311,7 +306,7 @@ export function MemoryManagementPanel() {
 
       {/* 记忆列表 */}
       {memoriesQuery.isLoading ? (
-        <div className="grid min-h-48 place-items-center rounded-2xl border border-white/75 bg-white/60 text-xs text-muted-foreground backdrop-blur-md dark:border-slate-700/50 dark:bg-slate-900/55">
+        <div className="grid min-h-48 place-items-center rounded-2xl border border-border bg-card/70 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-2">
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary" />
             正在读取记忆列表...
@@ -322,9 +317,9 @@ export function MemoryManagementPanel() {
           {memoriesQuery.error.message}
         </div>
       ) : items.length === 0 ? (
-        <div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border/80 bg-white/50 p-6 text-center backdrop-blur-md dark:bg-slate-900/45">
+        <div className="grid min-h-48 place-items-center rounded-2xl border border-dashed border-border bg-card/55 p-6 text-center">
           <div className="space-y-2">
-            <div className="mx-auto grid size-10 place-items-center rounded-2xl bg-sky-500/10 text-primary">
+            <div className="mx-auto grid size-10 place-items-center rounded-xl border border-border bg-primary-soft text-primary">
               <Brain aria-hidden="true" className="size-5" />
             </div>
             <p className="text-sm font-medium text-foreground">当前筛选下没有记忆记录</p>
@@ -341,10 +336,10 @@ export function MemoryManagementPanel() {
             return (
               <li
                 className={cn(
-                  "group rounded-2xl border px-4 py-3.5 transition-all backdrop-blur-md",
+                  "group rounded-2xl border px-4 py-3.5 transition-all",
                   item.paused
                     ? "border-border/60 bg-muted/35 opacity-80"
-                    : "border-white/85 bg-white/80 shadow-xs hover:border-primary/35 hover:shadow-md hover:shadow-sky-500/5 dark:border-slate-700/55 dark:bg-slate-900/70",
+                    : "border-border bg-card shadow-2xs hover:border-primary/35 hover:shadow-xs",
                 )}
                 key={item.id}
               >
@@ -478,7 +473,7 @@ function StatGlassCard({
   }[tone];
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-white/80 bg-white/75 px-3.5 py-3 shadow-xs backdrop-blur-xl dark:border-slate-700/50 dark:bg-slate-900/65">
+    <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 shadow-2xs">
       <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", toneClass)}>
         <Icon aria-hidden="true" className="size-4" />
       </span>

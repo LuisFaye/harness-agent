@@ -32,6 +32,30 @@ class AskRequest(BaseModel):
         default=False,
         description="安全表单完成后继续原任务时为 true，避免在会话中重复显示同一条用户消息",
     )
+    client_request_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="可选客户端幂等请求编号，用于对话与复杂任务去重（R06/R09）",
+    )
+    project_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="可选项目空间编号，服务端强制复核成员权限",
+    )
+    task_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="可选已存在任务编号，用于在对话中继续执行或修订该任务",
+    )
+    execution_preference: Literal["auto", "single", "team"] = Field(
+        default="auto",
+        description="执行偏好：auto 自动选择 / single 强制单智能体 / team 显式多成员协作",
+    )
+    profile_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="可选，明确点名某个已启用的智能体角色配置编号",
+    )
 
 
 class PlanRequest(BaseModel):

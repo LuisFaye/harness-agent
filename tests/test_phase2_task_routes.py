@@ -75,7 +75,13 @@ def test_tasks_api_crud_dedupe_amend_queue_retry_and_isolation(tmp_path):
     q_id = r_queue.json()["instruction"]["instruction_id"]
     assert client.delete(f"/tasks/{task_id}/instructions/{q_id}", headers=h1).status_code == 200
 
-    # 重试步骤 & 取消
+    # 非失败步骤禁止重试（R05），失败步骤才允许重试；取消后再次重试必须保持 cancelled 并返回 409
+    assert client.post(f"/tasks/{task_id}/steps/compute_diff/retry", headers=h1).status_code == 409
+    _, tok = store.claim_task(task_id, user_id="u1", worker_id="w-fail-sim")
+    store.update_step(task_id, user_id="u1", step_id="compute_diff", lease_token=tok, status="failed", error_message="模拟失败")
+    store.finish_task(task_id, user_id="u1", lease_token=tok, status="failed", blocker="步骤失败")
     assert client.post(f"/tasks/{task_id}/steps/compute_diff/retry", headers=h1).status_code == 200
     r_cancel = client.post(f"/tasks/{task_id}/cancel", json={"reason": "暂停核对"}, headers=h1)
     assert r_cancel.status_code == 200 and r_cancel.json()["task"]["status"] == "cancelled"
+    assert client.post(f"/tasks/{task_id}/steps/compute_diff/retry", headers=h1).status_code == 409
+    assert client.get(f"/tasks/{task_id}", headers=h1).json()["task"]["status"] == "cancelled"

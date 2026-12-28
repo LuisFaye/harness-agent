@@ -42,6 +42,7 @@ class ArtifactRecord:
     expires_at: str | None
     storage_path: str
     validation: dict[str, Any] | None = None
+    project_id: str | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
         """转换为公开记录：剥离 storage_path，只保留契约字段。"""
@@ -79,4 +80,5 @@ class ArtifactRecord:
         payload = self.to_public_dict()
         payload.pop("download_url", None)
         payload["storage_path"] = self.storage_path
+        payload["project_id"] = self.project_id
         return payload

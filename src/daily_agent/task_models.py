@@ -96,6 +96,9 @@ class TaskStep:
     output_summary: str = ""
     output_data: dict[str, Any] = field(default_factory=dict)
     error_message: str | None = None
+    assigned_member: str | None = None
+    deliverable: str = ""
+    blocked_by: list[str] = field(default_factory=list)
     updated_at: str = field(default_factory=utc_now_iso)
 
     def to_dict(self) -> dict[str, Any]:
@@ -116,6 +119,104 @@ class TaskStep:
             output_summary=str(raw.get("output_summary") or ""),
             output_data=dict(raw.get("output_data") or {}),
             error_message=raw.get("error_message"),
+            assigned_member=raw.get("assigned_member"),
+            deliverable=str(raw.get("deliverable") or ""),
+            blocked_by=list(raw.get("blocked_by") or []),
+            updated_at=str(raw.get("updated_at") or utc_now_iso()),
+        )
+
+
+@dataclass
+class TaskMemberAttempt:
+    """子智能体成员单次尝试明细（重试新增记录，不覆盖历史）。"""
+
+    member_run_id: str
+    member_instance_id: str
+    step_id: str
+    profile_id: str
+    role: str
+    display_name: str
+    profile_revision: int = 1
+    attempt_no: int = 1
+    parent_framework_run_id: str | None = None
+    framework_task_id: str | None = None
+    scope_summary: str = ""
+    bound_file_ids: list[str] = field(default_factory=list)
+    state: str = "assigned"  # assigned | running | pending_review | completed | failed | cancel_requested | cancelled
+    started_at: str | None = None
+    finished_at: str | None = None
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    findings: list[dict[str, Any]] = field(default_factory=list)
+    evidence_refs: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    usage: dict[str, Any] | None = None
+    model_id: str | None = None
+    error_message: str | None = None
+    cancel_requested: bool = False
+    plan_version: int = 1
+    updated_at: str = field(default_factory=utc_now_iso)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        """任务卡列表视图使用的脱敏摘要（不含完整原文或内部提示）。"""
+        return {
+            "member_run_id": self.member_run_id,
+            "member_instance_id": self.member_instance_id,
+            "step_id": self.step_id,
+            "profile_id": self.profile_id,
+            "profile_revision": self.profile_revision,
+            "role": self.role,
+            "display_name": self.display_name,
+            "attempt_no": self.attempt_no,
+            "parent_framework_run_id": self.parent_framework_run_id,
+            "framework_task_id": self.framework_task_id,
+            "scope_summary": self.scope_summary,
+            "bound_file_ids": list(self.bound_file_ids),
+            "state": self.state,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "tool_call_count": len(self.tool_calls),
+            "latest_tool": self.tool_calls[-1] if self.tool_calls else None,
+            "finding_count": len(self.findings),
+            "evidence_refs": list(self.evidence_refs),
+            "missing": list(self.missing),
+            "usage": dict(self.usage) if isinstance(self.usage, dict) else None,
+            "model_id": self.model_id,
+            "error_message": self.error_message,
+            "cancel_requested": self.cancel_requested,
+            "plan_version": self.plan_version,
+            "updated_at": self.updated_at,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "TaskMemberAttempt":
+        return cls(
+            member_run_id=str(raw["member_run_id"]),
+            member_instance_id=str(raw.get("member_instance_id") or raw["member_run_id"]),
+            step_id=str(raw.get("step_id") or ""),
+            profile_id=str(raw.get("profile_id") or "document"),
+            role=str(raw.get("role") or "document"),
+            display_name=str(raw.get("display_name") or raw.get("profile_id") or "成员"),
+            profile_revision=int(raw.get("profile_revision") or 1),
+            attempt_no=int(raw.get("attempt_no") or 1),
+            parent_framework_run_id=raw.get("parent_framework_run_id"),
+            framework_task_id=raw.get("framework_task_id"),
+            scope_summary=str(raw.get("scope_summary") or ""),
+            bound_file_ids=list(raw.get("bound_file_ids") or []),
+            state=str(raw.get("state") or "assigned"),
+            started_at=raw.get("started_at"),
+            finished_at=raw.get("finished_at"),
+            tool_calls=list(raw.get("tool_calls") or []),
+            findings=list(raw.get("findings") or []),
+            evidence_refs=list(raw.get("evidence_refs") or []),
+            missing=list(raw.get("missing") or []),
+            usage=dict(raw["usage"]) if isinstance(raw.get("usage"), dict) else None,
+            model_id=raw.get("model_id"),
+            error_message=raw.get("error_message"),
+            cancel_requested=bool(raw.get("cancel_requested", False)),
+            plan_version=int(raw.get("plan_version") or 1),
             updated_at=str(raw.get("updated_at") or utc_now_iso()),
         )
 
@@ -177,6 +278,7 @@ class TaskInstruction:
     content: str
     plan_version: int = 1
     applied_at_step: str | None = None
+    answer: str | None = None
     status: str = "pending"  # pending | applied | cancelled
     created_at: str = field(default_factory=utc_now_iso)
 
@@ -196,6 +298,7 @@ class ConfirmationTicket:
     args_hash: str
     auth_scope: str
     summary: str
+    plan_version: int = 1
     status: str = "pending"  # pending | confirmed | rejected | invalidated
     consumed_at: str | None = None
     created_at: str = field(default_factory=utc_now_iso)
@@ -205,7 +308,18 @@ class ConfirmationTicket:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "ConfirmationTicket":
-        return cls(**raw)
+        return cls(
+            confirmation_id=str(raw["confirmation_id"]),
+            step_id=str(raw["step_id"]),
+            target=str(raw["target"]),
+            args_hash=str(raw["args_hash"]),
+            auth_scope=str(raw["auth_scope"]),
+            summary=str(raw["summary"]),
+            plan_version=int(raw.get("plan_version") or 1),
+            status=str(raw.get("status") or "pending"),
+            consumed_at=raw.get("consumed_at"),
+            created_at=str(raw.get("created_at") or utc_now_iso()),
+        )
 
 
 @dataclass
@@ -230,7 +344,20 @@ class TaskRecord:
     confirmations: list[ConfirmationTicket] = field(default_factory=list)
     blocker: str | None = None
     next_action: str | None = None
+    pause_requested: bool = False
     cancel_requested: bool = False
+    lease_pid: int | None = None
+    lease_host: str | None = None
+    attachment_ids: list[str] = field(default_factory=list)
+    execution_kind: str = "workflow"  # single | workflow | team_coordinate | team_tasks | team_parallel
+    team_mode: str | None = None
+    route_reason: str | None = None
+    input_bindings: dict[str, Any] = field(default_factory=dict)
+    profile_revisions: dict[str, int] = field(default_factory=dict)
+    member_runs: list[TaskMemberAttempt] = field(default_factory=list)
+    evidence_catalog: dict[str, dict[str, Any]] = field(default_factory=dict)
+    deliverable_ids: list[str] = field(default_factory=list)
+    message_run_id: str | None = None
     lease_owner: str | None = None
     lease_token: int = 0
     version: int = 1
@@ -260,7 +387,20 @@ class TaskRecord:
             "confirmations": [c.to_dict() for c in self.confirmations],
             "blocker": self.blocker,
             "next_action": self.next_action,
+            "pause_requested": self.pause_requested,
             "cancel_requested": self.cancel_requested,
+            "lease_pid": self.lease_pid,
+            "lease_host": self.lease_host,
+            "attachment_ids": self.attachment_ids,
+            "execution_kind": self.execution_kind,
+            "team_mode": self.team_mode,
+            "route_reason": self.route_reason,
+            "input_bindings": dict(self.input_bindings),
+            "profile_revisions": dict(self.profile_revisions),
+            "member_runs": [m.to_dict() for m in self.member_runs],
+            "evidence_catalog": dict(self.evidence_catalog),
+            "deliverable_ids": list(self.deliverable_ids),
+            "message_run_id": self.message_run_id,
             "lease_owner": self.lease_owner,
             "lease_token": self.lease_token,
             "version": self.version,
@@ -291,7 +431,20 @@ class TaskRecord:
             confirmations=[ConfirmationTicket.from_dict(c) for c in (raw.get("confirmations") or [])],
             blocker=raw.get("blocker"),
             next_action=raw.get("next_action"),
+            pause_requested=bool(raw.get("pause_requested")),
             cancel_requested=bool(raw.get("cancel_requested", False)),
+            lease_pid=raw.get("lease_pid", None),
+            lease_host=raw.get("lease_host", None),
+            attachment_ids=list(raw.get("attachment_ids") or []),
+            execution_kind=str(raw.get("execution_kind") or "workflow"),
+            team_mode=raw.get("team_mode"),
+            route_reason=raw.get("route_reason"),
+            input_bindings=dict(raw.get("input_bindings") or {}),
+            profile_revisions=dict(raw.get("profile_revisions") or {}),
+            member_runs=[TaskMemberAttempt.from_dict(m) for m in (raw.get("member_runs") or [])],
+            evidence_catalog=dict(raw.get("evidence_catalog") or {}),
+            deliverable_ids=list(raw.get("deliverable_ids") or []),
+            message_run_id=raw.get("message_run_id"),
             lease_owner=raw.get("lease_owner"),
             lease_token=int(raw.get("lease_token") or 0),
             version=int(raw.get("version") or 1),

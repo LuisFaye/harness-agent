@@ -5,6 +5,7 @@ import { runEventListResponseSchema } from "../api/schemas";
 import { parseNdjsonDocument } from "./ndjson";
 import {
   applyRunEvent,
+  applyStoredRunEvent,
   createRunProjection,
   reduceRunEvents,
   StreamRunMismatchError,
@@ -13,6 +14,17 @@ import {
 import { parseStreamEvent } from "./schemas";
 
 describe("运行状态投影", () => {
+  it("真实月报流在工作台和历史回放中保持同一任务与金额", () => {
+    const events = parseNdjsonDocument(readTextFixture("stream-monthly-report.ndjson"));
+    for (const reduce of [applyRunEvent, applyStoredRunEvent]) {
+      const state = events.reduce(reduce, createRunProjection());
+      expect(state.status).toBe("completed");
+      expect(state.streamedText).toContain("+300.00");
+      expect(state.workingState?.task_id).toBeTruthy();
+      expect(state.workingState?.task_id).toEqual(state.terminalResult?.task_id);
+    }
+  });
+
   it("把成功流投影为唯一最终回答、完成状态和合并后的 Tool 步骤", () => {
     const state = reduceRunEvents(
       parseNdjsonDocument(readTextFixture("stream-success.ndjson")),
@@ -91,6 +103,74 @@ describe("运行状态投影", () => {
     const recovered = page.events.map(parseStreamEvent).reduce(applyRunEvent, state);
 
     expect(recovered.lastSequence).toBe(6);
+  });
+
+  it("并发成员同时调用同名读工具时不会按工具名碰撞合并", () => {
+    const events = [
+      parseStreamEvent({
+        version: "2.0",
+        run_id: "ask-team-par",
+        sequence: 1,
+        type: "run_started",
+        timestamp: "2026-12-26T10:00:00Z",
+        payload: { status: "running" },
+      }),
+      parseStreamEvent({
+        version: "2.0",
+        run_id: "ask-team-par",
+        sequence: 2,
+        type: "trace_updated",
+        timestamp: "2026-12-26T10:00:01Z",
+        payload: {
+          trace: {
+            key: "s1:a1:m1:tc1",
+            stage: "member_tool",
+            status: "completed",
+            title: "合同核对员 · attachment_read",
+            summary: "合同.pdf 第 1 页（ev-01）",
+            details: {
+              task_id: "task-par-1",
+              step_id: "s1",
+              member_run_id: "m1",
+              attempt_no: 1,
+              tool_call_id: "tc1",
+              tool_name: "attachment_read",
+            },
+          },
+        },
+      }),
+      parseStreamEvent({
+        version: "2.0",
+        run_id: "ask-team-par",
+        sequence: 3,
+        type: "trace_updated",
+        timestamp: "2026-12-26T10:00:01Z",
+        payload: {
+          trace: {
+            key: "s2:a1:m2:tc2",
+            stage: "member_tool",
+            status: "completed",
+            title: "纪要核对员 · attachment_read",
+            summary: "验收纪要.pdf 第 1 页（ev-02）",
+            details: {
+              task_id: "task-par-1",
+              step_id: "s2",
+              member_run_id: "m2",
+              attempt_no: 1,
+              tool_call_id: "tc2",
+              tool_name: "attachment_read",
+            },
+          },
+        },
+      }),
+    ];
+
+    const state = reduceRunEvents(events);
+    expect(state.timelineItems).toHaveLength(2);
+    expect(state.timelineItems.map((i) => i.title)).toEqual([
+      "合同核对员 · attachment_read",
+      "纪要核对员 · attachment_read",
+    ]);
   });
 
   it("response_block 在 delta 为空时追加 block.markdown", () => {

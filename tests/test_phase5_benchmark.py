@@ -22,7 +22,9 @@ def test_e4_parallel_benchmark_pilot_metrics():
     assert report["controlled_parallel"]["completion_rate"] == 1.0
     assert report["delta"]["median_latency_drop_pct"] >= 20.0
     assert report["delta"]["cost_increase_pct"] <= 15.0
-    assert report["delta"]["offline_pilot_gate_passed"] is True
+    # R18: 离线模拟调度测试不能声称线上试点通过
+    assert report["delta"]["scheduling_overhead_check_passed"] is True
+    assert report["delta"]["live_pilot_gate_passed"] is False
     assert report["live_model_verified"] is False
 
 

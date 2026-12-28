@@ -125,7 +125,7 @@ export function CitationDemoPage() {
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Link
-              aria-label="返回 SB Agent"
+              aria-label="返回 Harness Agent"
               className="grid size-11 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/35"
               to="/agent"
             >
@@ -169,7 +169,7 @@ export function CitationDemoPage() {
                   <Sparkles aria-hidden="true" className="size-4" />
                 </span>
                 <div>
-                  <h2 className="text-sm font-semibold" id="answer-preview-title">SB Agent</h2>
+                  <h2 className="text-sm font-semibold" id="answer-preview-title">Harness Agent</h2>
                   <p className="text-xs text-muted-foreground">已关联 4 个官方来源</p>
                 </div>
               </div>
@@ -255,7 +255,7 @@ function ParagraphAnswer({ onSourceActive }: { onSourceActive: (id: number) => v
         <CitationGroup onActive={onSourceActive} sourceIds={[3, 4]} />
       </p>
       <p>
-        SB Agent 可以采用混合方案：底层按文本片段精确绑定，普通聊天默认在段尾合并展示；研究和高风险场景再切换为逐句引用。
+        Harness Agent 可以采用混合方案：底层按文本片段精确绑定，普通聊天默认在段尾合并展示；研究和高风险场景再切换为逐句引用。
         <CitationGroup onActive={onSourceActive} sourceIds={[1, 2, 3, 4]} />
       </p>
     </>
@@ -274,7 +274,7 @@ function SentenceAnswer({ onSourceActive }: { onSourceActive: (id: number) => vo
         Perplexity 用正文编号映射预先返回的搜索结果。<CitationGroup onActive={onSourceActive} sourceIds={[4]} />
       </p>
       <p>
-        因此 SB Agent 的内部协议应保留精确文本片段，前端再按场景选择逐段或逐句展示。<CitationGroup onActive={onSourceActive} sourceIds={[1, 2, 3]} />
+        因此 Harness Agent 的内部协议应保留精确文本片段，前端再按场景选择逐段或逐句展示。<CitationGroup onActive={onSourceActive} sourceIds={[1, 2, 3]} />
         流式过程中应先建立来源映射，不能让模型自行生成 URL。<CitationGroup onActive={onSourceActive} sourceIds={[4]} />
       </p>
     </>
@@ -283,7 +283,7 @@ function SentenceAnswer({ onSourceActive }: { onSourceActive: (id: number) => vo
 
 function CitationGroup({ sourceIds, onActive }: { sourceIds: number[]; onActive: (id: number) => void }) {
   return (
-    <span className="ml-1 inline-flex translate-y-0.5 gap-0.5 whitespace-nowrap" role="group" aria-label="本段引用来源">
+    <span className="ml-1.5 inline-flex items-center align-baseline gap-1 whitespace-nowrap" role="group" aria-label="本段引用来源">
       {sourceIds.map((id) => {
         const source = SOURCES.find((item) => item.id === id);
         return source ? <CitationBadge key={source.id} onActive={onActive} source={source} /> : null;
@@ -299,36 +299,35 @@ function CitationBadge({ source, onActive }: { source: DemoSource; onActive: (id
       <PopoverTrigger
         aria-label={`查看来源 ${source.id}：${source.title}`}
         className={cn(
-          "inline-grid size-6 place-items-center rounded-md border text-[11px] font-semibold leading-none outline-none transition-colors",
-          "focus-visible:ring-3 focus-visible:ring-ring/35",
-          level.className,
+          "relative inline-flex h-[18px] min-w-[18px] cursor-pointer items-center justify-center rounded-full px-1.5 align-baseline text-[10.5px] font-medium tracking-tight outline-none transition-all duration-150 select-none",
+          "border border-border/70 bg-muted/65 text-muted-foreground hover:border-primary/45 hover:bg-primary-soft hover:text-primary hover:shadow-2xs",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         )}
       >
-        {source.id}
+        <span className="font-mono leading-none">{source.id}</span>
       </PopoverTrigger>
-      <PopoverContent align="center" className="w-[min(360px,calc(100vw-2rem))] p-0" side="top">
-        <div className="border-b p-4">
-          <div className="flex items-start justify-between gap-3">
+      <PopoverContent align="center" className="w-[min(295px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border/80 bg-popover/95 p-0 shadow-elevated backdrop-blur-md" side="top">
+        <div className="border-b border-border/50 bg-muted/20 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-muted-foreground">来源 {source.id} · {source.publisher}</p>
-              <h3 className="mt-1 text-sm font-semibold leading-5">{source.title}</h3>
+              <p className="text-[10.5px] font-medium text-muted-foreground truncate">来源 {source.id} · {source.publisher}</p>
             </div>
-            <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium", level.className)}>{level.label}</span>
+            <span className={cn("shrink-0 rounded-full border px-1.5 py-0.2 text-[9.5px] font-medium leading-none", level.className)}>{level.label}</span>
           </div>
+          <h3 className="mt-1 line-clamp-1 text-xs font-semibold leading-tight text-foreground" title={source.title}>{source.title}</h3>
         </div>
-        <div className="space-y-3 p-4">
-          <div className="rounded-lg bg-muted/65 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">官方协议要点</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">{source.quote}</p>
+        <div className="space-y-2 p-2.5">
+          <div className="rounded-lg border border-border/40 bg-muted/30 p-2">
+            <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">官方协议要点</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{source.quote}</p>
           </div>
-          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <span className="truncate">{source.domain}</span>
-            <span className="shrink-0">读取于{source.retrievedAt}</span>
+          <div className="flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground/80">
+            <span className="truncate">{source.domain} · 读取于 {source.retrievedAt}</span>
+            <a className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-[10.5px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={source.url} rel="noreferrer noopener" target="_blank">
+              <span>访问</span>
+              <ExternalLink aria-hidden="true" className="size-2.5" />
+            </a>
           </div>
-          <a className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/35" href={source.url} rel="noreferrer noopener" target="_blank">
-            打开原始来源
-            <ExternalLink aria-hidden="true" className="size-4" />
-          </a>
         </div>
       </PopoverContent>
     </Popover>
@@ -342,24 +341,24 @@ function SourceListItem({ source, active, onClick }: { source: DemoSource; activ
       <button
         aria-pressed={active}
         className={cn(
-          "w-full rounded-xl border p-3 text-left outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/35",
-          active ? "border-primary/30 bg-primary-soft" : "border-transparent hover:border-border hover:bg-muted/55",
+          "w-full rounded-xl border p-2.5 text-left outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "border-primary/35 bg-primary-soft/80 shadow-2xs" : "border-border/60 hover:border-primary/30 hover:bg-muted/40",
         )}
         id={`citation-source-${source.id}`}
         onClick={onClick}
         type="button"
       >
-        <div className="flex items-start gap-3">
-          <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg border text-xs font-semibold", level.className)}>{source.id}</span>
+        <div className="flex items-start gap-2.5">
+          <span className={cn("grid size-5.5 shrink-0 place-items-center rounded-lg border text-[10.5px] font-semibold", level.className)}>{source.id}</span>
           <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 block text-sm font-medium leading-5">{source.title}</span>
-            <span className="mt-1 block text-[11px] font-medium text-primary">{source.protocol}</span>
-            <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-              {source.level === "primary" ? <ShieldCheck aria-hidden="true" className="size-3.5" /> : <FileText aria-hidden="true" className="size-3.5" />}
-              {source.domain}
+            <span className="line-clamp-2 block text-xs font-semibold leading-snug text-foreground">{source.title}</span>
+            <span className="mt-0.5 block text-[10.5px] font-medium text-primary">{source.protocol}</span>
+            <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              {source.level === "primary" ? <ShieldCheck aria-hidden="true" className="size-3 text-success" /> : <FileText aria-hidden="true" className="size-3" />}
+              <span className="truncate">{source.domain}</span>
             </span>
           </span>
-          {active ? <Check aria-hidden="true" className="mt-1 size-4 shrink-0 text-primary" /> : null}
+          {active ? <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" /> : null}
         </div>
       </button>
     </li>

@@ -46,11 +46,11 @@ export function DeliverableVersionDrawer({
   return (
     <section
       aria-label="交付物版本与差异"
-      className="space-y-4 rounded-2xl border border-[#1d8cf8]/25 bg-white/82 p-4 shadow-[0_14px_34px_-22px_rgba(29,140,248,0.45)] backdrop-blur-xl dark:bg-slate-900/78"
+      className="liquid-glass space-y-4 rounded-2xl p-4"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-xl bg-[#1d8cf8]/12 text-[#1d8cf8]">
+          <span className="grid size-8 place-items-center rounded-xl border border-border/80 bg-primary-soft text-primary">
             <History className="size-4" />
           </span>
           <div>
@@ -67,16 +67,16 @@ export function DeliverableVersionDrawer({
       <ol className="space-y-2">
         {versions.map((v) => (
           <li
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1d8cf8]/15 bg-[#1d8cf8]/[0.03] px-3 py-2 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3 py-2 text-xs"
             key={v.version}
           >
             <div>
               <div className="flex items-center gap-2 font-medium">
-                <span className="rounded bg-[#1d8cf8] px-1.5 py-0.5 font-mono text-[10px] text-white">v{v.version}</span>
+                <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-[10px] text-primary-foreground">v{v.version}</span>
                 <span>{v.filename}</span>
                 <span className="font-mono text-[10px] text-muted-foreground">run:{v.run_id}</span>
                 {v.rolled_back_from_version ? (
-                  <span className="rounded bg-sky-500/12 px-1.5 py-0.5 text-[10px] text-[#1d8cf8]">
+                  <span className="rounded bg-primary-soft px-1.5 py-0.5 text-[10px] text-primary">
                     回退自 v{v.rolled_back_from_version}
                   </span>
                 ) : null}
@@ -102,8 +102,8 @@ export function DeliverableVersionDrawer({
       </ol>
 
       {diff ? (
-        <div className="rounded-xl border border-[#1d8cf8]/20 bg-slate-950/[0.03] p-3 text-xs dark:bg-slate-950/60">
-          <div className="flex items-center justify-between gap-2 font-semibold text-[#1d8cf8]">
+        <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs">
+          <div className="flex items-center justify-between gap-2 font-semibold text-primary">
             <span className="inline-flex items-center gap-1.5">
               <ArrowLeftRight className="size-3.5" />
               版本差异：v{diff.from_version} → v{diff.to_version}

@@ -121,7 +121,7 @@ export function SchedulesPage() {
       ) : null}
 
       <div className="mt-6">
-        <AutomationHubPanel />
+        <AutomationHubPanel userId={userId} />
       </div>
 
       {jobs.length > 0 ? (
