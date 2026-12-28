@@ -382,22 +382,27 @@ def test_f3_workflow_and_tool_batch_checkpoint_persistence(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# F4: 持久化队列兼容核对（客观确认 2.7.3 缺口，不以进程内线程伪造通过）
+# F4: 持久化队列兼容核对（分层核实 3.3.6 QueueConfig 存在 vs 当前 MySQL/缺依赖边界）
 # ---------------------------------------------------------------------------
 
 
-def test_f4_durable_queue_gap_documented_in_agno_273():
-    """F4：核实 Agno 2.7.3 不含 QueueConfig，且 MySQLDb 缺少 sqlalchemy 与持久队列能力。"""
-    assert agno.__version__ == "2.7.3"
-    assert not hasattr(agno_os_config, "QueueConfig")
+def test_f4_durable_queue_capabilities_and_missing_deps_boundary():
+    """F4：核实 Agno 3.3.6 已提供 QueueConfig，但当前环境缺少 sqlalchemy 且 MySQLDb 未实现队列存储。"""
+    assert agno.__version__ == "3.3.6"
+    jq_mod = importlib.import_module("agno.job_queue")
+    assert hasattr(jq_mod, "QueueConfig")
+    assert hasattr(importlib.import_module("agno.os"), "QueueConfig")
 
     agno_root = Path(agno.__file__).parent
-    # 确认 AgentOS 路由中 background=True 依赖进程内 BackgroundTasks，不是跨进程持久队列
-    agents_router_src = (agno_root / "os" / "routers" / "agents" / "router.py").read_text(encoding="utf-8")
-    assert "BackgroundTasks" in agents_router_src
-    assert "QueueConfig" not in agents_router_src
+    tree = ast.parse((agno_root / "db" / "mysql" / "mysql.py").read_text(encoding="utf-8"))
+    mysql_methods = set()
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "MySQLDb":
+            mysql_methods = {n.name for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    assert "enqueue_job" not in mysql_methods
+    assert "claim_job" not in mysql_methods
 
-    # 确认当前环境缺少 sqlalchemy，MySQLDb 无法直接实例化
+    # 确认当前环境缺少 sqlalchemy，MySQLDb 无法直接实例化（分层探测需单独归类）
     with pytest.raises(ImportError, match="sqlalchemy"):
         importlib.import_module("agno.db.mysql")
 

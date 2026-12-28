@@ -364,7 +364,7 @@ def test_phase_a_runtime_capabilities_and_governance_single_source(tmp_path: Pat
     assert "team" in body["allowed_execution_preferences"]
     assert body["backend_build"]["build_id"]
     assert body["backend_build"]["started_at"]
-    assert body["backend_build"]["agno_version"] == "2.7.3"
+    assert body["backend_build"]["agno_version"] == "3.3.6"
     # 安全约束：不暴露宿主机路径或 PID
     raw_str = json.dumps(body, ensure_ascii=False)
     assert "/Users/" not in raw_str
@@ -449,9 +449,10 @@ def test_phase_b_section_2_2_sync_hook_pitfall_vs_async_hook_fix():
 
         return asyncio.run(_go()), list(hits)
 
-    # 2.2 反例：同步钩子未 await 导致成员工具根本未执行（hits == []）
-    _, bad_hits = _run_with(broken_sync_hook)
-    assert bad_hits == []
+    # 同步钩子对比：2.7.3 存在未 await 协程丢调用的坑，3.3.6 已修复为可正常执行；
+    # 业务侧仍统一使用异步安全钩子以支持异步取消/并发控制与跨版本兼容。
+    _, sync_hits = _run_with(broken_sync_hook)
+    assert sync_hits == ["contract"]
 
     # 正确异步钩子：工具真实命中且返回有效 member_responses
     out, good_hits = _run_with(fixed_async_hook)
@@ -828,9 +829,18 @@ def test_phase_c_unified_routing_and_three_dynamic_scenarios(tmp_path: Path):
     csv_orders = att_service.save(filename="订单表.csv", content_type="text/csv", content=b"order_id,amount\nO1,100\nO2,80\n", user_id="u1", session_id="s1")
     csv_refunds = att_service.save(filename="退款表.csv", content_type="text/csv", content=b"order_id,refund\nO1,20\nO3,10\n", user_id="u1", session_id="s1")
 
-    # 简单问候 -> 单智能体，0 规划调用
+    # 简单问候 & 平台能力咨询 -> 单智能体，0 规划调用
     d_greet = classify_chat_request(query="你好", attachments=[])
     assert d_greet.route == "single" and d_greet.planning_model_calls == 0
+    d_meta = classify_chat_request(query="你能用多智能体吗", attachments=[])
+    assert d_meta.route == "single" and d_meta.planning_model_calls == 0
+
+    # 无附件但明确复杂多视角评估 -> 自动路由至通用多角色协作（research + review）
+    d_multi_angle = classify_chat_request(
+        query="帮我从架构、成本和安全三个视角评估一下要不要拆微服务，列出权衡与风险",
+        attachments=[],
+    )
+    assert d_multi_angle.route == "team" and d_multi_angle.scenario == "general_research_review"
 
     # 仅解释术语 / 只解释配置 -> 单智能体
     d_explain = classify_chat_request(query="解释一下含税金额术语", attachments=[pdf1, pdf2])
@@ -1276,11 +1286,115 @@ def test_phase_e_agent_profiles_crud_tool_restriction_and_disable_enforcement(tm
 # 7. Phase F (V09)：Agno 2.7.3 AgentOS 兼容矩阵真实探测
 # ---------------------------------------------------------------------------
 
-def test_phase_f_agentos_compatibility_probe_honest_on_agno_2_7_3():
+def test_phase_c_attachment_free_general_research_review_auto_team(tmp_path: Path):
+    """无附件复杂多视角方案评估：自动路由至资料检索员 + 独立审查员原生 Agno Team 协作。"""
+    env = _create_isolated_app(tmp_path)
+
+    def _research_review_factory(role_or_id: str, model_ref: str):
+        if role_or_id == "coordinator":
+            def _ch(idx, msgs, tools):
+                if idx == 0:
+                    return {
+                        "tool_calls": [
+                            {"id": "d1", "name": "delegate_task_to_member", "arguments": {"member_id": "research-analyst", "task": "从架构与成本维度梳理微服务利弊"}}
+                        ]
+                    }
+                if idx == 1:
+                    return {
+                        "tool_calls": [
+                            {"id": "d2", "name": "delegate_task_to_member", "arguments": {"member_id": "review-specialist", "task": "独立审查盲区与运维风险"}}
+                        ]
+                    }
+                return {"content": "综合建议：团队规模未过 20 人前先做模块化单体，再按瓶颈拆服务（依据 ev-01、ev-02）。"}
+
+            return ScriptedTeamModel("coord-rr", _ch)
+
+        if role_or_id == "research-analyst":
+            def _rh(idx, msgs, tools):
+                if idx == 0:
+                    return {
+                        "tool_calls": [
+                            {
+                                "id": "rn1",
+                                "name": "record_research_note",
+                                "arguments": {
+                                    "dimension": "架构与成本",
+                                    "summary": "微服务适合独立扩缩容，但前期分布式治理与链路排查成本显著上升。",
+                                    "source_kind": "analysis",
+                                },
+                            }
+                        ]
+                    }
+                ev_id = json.loads([m["content"] for m in msgs if m["role"] == "tool"][-1])["evidence_id"]
+                return {"content": json.dumps({"findings": [{"dimension": "架构与成本", "evidence_ref": ev_id}], "evidence_refs": [ev_id], "missing": [], "status": "ok"}, ensure_ascii=False)}
+
+            return ScriptedTeamModel("res-1", _rh)
+
+        def _rvh(idx, msgs, tools):
+            if idx == 0:
+                return {"tool_calls": [{"id": "lk1", "name": "evidence_lookup", "arguments": {}}]}
+            if idx == 1:
+                return {
+                    "tool_calls": [
+                        {
+                            "id": "rv1",
+                            "name": "record_review_verdict",
+                            "arguments": {
+                                "dimension": "运维与团队边界风险",
+                                "risk_or_gap": "跨服务分布式事务与灰度回滚复杂度易被低估",
+                                "recommendation": "先保持模块化单体并明确领域边界",
+                                "referenced_evidence_ids": "ev-01",
+                            },
+                        }
+                    ]
+                }
+            ev_id = json.loads([m["content"] for m in msgs if m["role"] == "tool"][-1])["evidence_id"]
+            return {"content": json.dumps({"findings": [{"dimension": "风险审查", "evidence_ref": ev_id}], "evidence_refs": [ev_id], "missing": [], "status": "ok"}, ensure_ascii=False)}
+
+        return ScriptedTeamModel("rev-1", _rvh)
+
+    env.team_runner.model_factory = _research_review_factory
+    resp = env.client.post(
+        "/ask",
+        headers=_headers(),
+        json={
+            "query": "帮我从架构、成本和安全三个视角评估一下要不要拆微服务，列出权衡与风险",
+            "session_id": "s-auto-rr",
+            "attachment_ids": [],
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "success"
+    assert body["execution_source"] == "team_coordinate"
+    assert body["s6_report"]["passed"] is True
+    assert len(body["task"]["member_runs"]) == 2
+    assert "ev-01" in body["response_text"] and "ev-02" in body["response_text"]
+
+
+def test_phase_f_agentos_compatibility_probe_layered_on_agno_3_3_6():
     report = probe_agentos_compatibility()
-    assert report.agno_version == "2.7.3"
+    assert report.agno_version == "3.3.6"
     assert "coordinate" in report.team_modes and "tasks" in report.team_modes
-    # 本地 2.7.3 不应把未验证的持久队列或 MySQL 调度误标为已开放
+    # 3.3.6 已提供 QueueConfig 接口，但当前未装 sqlalchemy 且未配独立后端，F2/F3 仍应保持未开放
+    assert report.queue_config_present is True
+    assert report.queue_config_source is not None
+    assert report.sqlalchemy_installed is False
+    assert report.mysql_scheduler_adapter_present is False
+    assert report.mysql_durable_queue_adapter_present is False
     assert report.f2_durable_queue_supported is False
     assert report.f3_scheduler_supported is False
     assert len(report.notes) >= 2
+
+
+def test_task_attempt_version_recording_preserves_history_and_unknown():
+    from daily_agent.task_models import TaskAttempt
+
+    fresh = TaskAttempt(attempt_id="att-new", run_id="run-new")
+    assert fresh.framework_version == "agno-3.3.6"
+
+    legacy = TaskAttempt.from_dict({"attempt_id": "att-old", "run_id": "run-old", "framework_version": "agno-2.7.3"})
+    assert legacy.framework_version == "agno-2.7.3"
+
+    missing = TaskAttempt.from_dict({"attempt_id": "att-miss", "run_id": "run-miss"})
+    assert missing.framework_version == "unknown"

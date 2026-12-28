@@ -176,6 +176,81 @@ def build_collaboration_plan(
     code_directory: Path | None = None,
 ) -> tuple[list[MemberSpec], list[TaskStep], dict[str, int]]:
     """根据场景、授权附件与当前启用的 AgentProfile 生成成员规格与初始步骤清单。"""
+    coordinator = profile_store.get_profile("coordinator")
+    if not coordinator.enabled:
+        raise PermissionError("主智能体角色配置已停用，无法启动协作任务。")
+
+    # 无附件的复杂多视角调研 / 方案评审场景：资料检索员 + 独立审查员分工
+    if scenario == "general_research_review":
+        research_prof = profile_store.get_profile(profile_override_id or "research")
+        review_prof = profile_store.get_profile("review")
+        if not research_prof.enabled:
+            raise PermissionError(f"智能体角色 {research_prof.name} 已停用，无法派发新任务。")
+        if not review_prof.enabled:
+            raise PermissionError(f"智能体角色 {review_prof.name} 已停用，无法派发新任务。")
+        bound_ids = tuple(att.id for att in attachments)
+        bound_names = tuple(att.filename for att in attachments)
+        specs = [
+            MemberSpec(
+                member_instance_id="research-analyst",
+                display_name=research_prof.name,
+                step_id="s1",
+                role=research_prof.role,
+                profile_id=research_prof.profile_id,
+                profile_revision=research_prof.revision,
+                scope_summary="多维度方案调研与结构化论据整理" + (f"（参考 {', '.join(bound_names)}）" if bound_names else ""),
+                bound_file_ids=bound_ids,
+                bound_filenames=bound_names,
+                allowed_tools=tuple(research_prof.allowed_tools),
+                model_ref=research_prof.model_ref,
+                output_contract=research_prof.output_contract,
+            ),
+            MemberSpec(
+                member_instance_id="review-specialist",
+                display_name=review_prof.name,
+                step_id="s2",
+                role=review_prof.role,
+                profile_id=review_prof.profile_id,
+                profile_revision=review_prof.revision,
+                scope_summary="独立审查假设前提、风险盲区与反方权衡",
+                allowed_tools=tuple(review_prof.allowed_tools),
+                model_ref=review_prof.model_ref,
+                output_contract=review_prof.output_contract,
+            ),
+        ]
+        steps = [
+            TaskStep(
+                step_id="s1",
+                title=f"{research_prof.name}梳理核心维度与论据",
+                depends_on=[],
+                acceptance_criteria=["实际调用只读调研/登记工具", "签发可复查依据编号"],
+                assigned_member=research_prof.name,
+                deliverable="结构化维度调研与论据清单",
+            ),
+            TaskStep(
+                step_id="s2",
+                title=f"{review_prof.name}核查风险与反方盲区",
+                depends_on=["s1"],
+                acceptance_criteria=["调取前序依据并独立审查", "明确列出风险、边界条件与不确定项"],
+                assigned_member=review_prof.name,
+                deliverable="独立风险审查与反方权衡意见",
+            ),
+            TaskStep(
+                step_id="synthesize",
+                title="主智能体综合论据与审查结论",
+                depends_on=["s1", "s2"],
+                acceptance_criteria=["综合正反两方依据，不编造外部来源"],
+                assigned_member=coordinator.name,
+                deliverable="带依据编号的综合决策答复",
+            ),
+        ]
+        revs = {
+            coordinator.profile_id: coordinator.revision,
+            research_prof.profile_id: research_prof.revision,
+            review_prof.profile_id: review_prof.revision,
+        }
+        return specs, steps, revs
+
     role_for_scenario = {
         "doc_compare": "document",
         "multi_doc_contradiction": "document",
@@ -187,9 +262,6 @@ def build_collaboration_plan(
     profile = profile_store.get_profile(target_profile_id)
     if not profile.enabled:
         raise PermissionError(f"智能体角色 {profile.name}（{profile.profile_id}）已停用，无法派发新任务。")
-    coordinator = profile_store.get_profile("coordinator")
-    if not coordinator.enabled:
-        raise PermissionError("主智能体角色配置已停用，无法启动协作任务。")
 
     profile_revisions: dict[str, int] = {
         coordinator.profile_id: coordinator.revision,
@@ -1002,6 +1074,148 @@ def _build_scoped_member_tools(
 
             tools.append(code_read)
 
+    # 资料检索员在无附件多视角调研场景下的受控分析登记工具（明确标注来源类型，不假装联网）
+    if spec.role == "research" and not allowed_file_ids:
+
+        async def record_research_note(
+            dimension: str,
+            summary: str,
+            source_kind: str = "analysis",
+            source_ref: str = "",
+        ) -> str:
+            """登记一条结构化调研/分析发现并签发服务端证据编号。source_kind 仅可填 analysis / project_knowledge / web_search。"""
+            def _sync() -> str:
+                state.reserve_tool_call(spec.member_instance_id, "record_research_note")
+                state.check_profile_enabled(spec.profile_id)
+                t0_mono, t0_iso = time.monotonic(), utc_now_iso()
+                state.enter_inflight()
+                try:
+                    if tool_observer is not None:
+                        tool_observer(spec.member_instance_id, "record_research_note")
+                    kind = source_kind if source_kind in {"analysis", "project_knowledge", "web_search"} else "analysis"
+                    attempt = state.ensure_member_attempt(spec)
+                    ev_id = state.mint_evidence(
+                        file_id=f"{kind}:{dimension[:32]}",
+                        file_version=f"v{state.plan_version}",
+                        filename=source_ref or ("结构化分析" if kind == "analysis" else kind),
+                        locator=f"维度：{dimension}",
+                        snippet=summary,
+                        member_run_id=attempt.member_run_id,
+                        step_id=spec.step_id,
+                    )
+                    t1_mono, t1_iso = time.monotonic(), utc_now_iso()
+                    state.record_member_tool_call(
+                        spec=spec,
+                        tool_name="record_research_note",
+                        summary=f"登记调研维度：{dimension}（{ev_id}）",
+                        status="completed",
+                        started_mono=t0_mono,
+                        finished_mono=t1_mono,
+                        started_iso=t0_iso,
+                        finished_iso=t1_iso,
+                        evidence_refs=[ev_id],
+                    )
+                    return json.dumps(
+                        {"evidence_id": ev_id, "dimension": dimension, "source_kind": kind, "summary": summary},
+                        ensure_ascii=False,
+                    )
+                finally:
+                    state.leave_inflight()
+
+            return await asyncio.to_thread(_sync)
+
+        tools.append(record_research_note)
+
+    # 独立审查员工具：读取前序成员已签发的证据目录并登记审查意见（无写业务权限）
+    if "evidence_lookup" in allowed_tools or spec.role == "review":
+
+        async def evidence_lookup() -> str:
+            """只读查询本任务前序成员已由服务端签发的全部证据与发现，用于独立复核与挑错。"""
+            def _sync() -> str:
+                state.reserve_tool_call(spec.member_instance_id, "evidence_lookup")
+                state.check_profile_enabled(spec.profile_id)
+                t0_mono, t0_iso = time.monotonic(), utc_now_iso()
+                state.enter_inflight()
+                try:
+                    if tool_observer is not None:
+                        tool_observer(spec.member_instance_id, "evidence_lookup")
+                    items = [
+                        {
+                            "evidence_id": ev_id,
+                            "filename": entry.get("filename"),
+                            "locator": entry.get("locator"),
+                            "snippet": entry.get("snippet"),
+                        }
+                        for ev_id, entry in state.evidence_catalog.items()
+                    ]
+                    t1_mono, t1_iso = time.monotonic(), utc_now_iso()
+                    state.record_member_tool_call(
+                        spec=spec,
+                        tool_name="evidence_lookup",
+                        summary=f"核查前序已签发依据 {len(items)} 条",
+                        status="completed",
+                        started_mono=t0_mono,
+                        finished_mono=t1_mono,
+                        started_iso=t0_iso,
+                        finished_iso=t1_iso,
+                    )
+                    return json.dumps({"evidences": items, "total": len(items)}, ensure_ascii=False)
+                finally:
+                    state.leave_inflight()
+
+            return await asyncio.to_thread(_sync)
+
+        async def record_review_verdict(
+            dimension: str,
+            risk_or_gap: str,
+            recommendation: str,
+            referenced_evidence_ids: str = "",
+        ) -> str:
+            """登记独立审查发现（风险、假设漏洞、反方权衡或边界条件）并签发审查依据编号。"""
+            def _sync() -> str:
+                state.reserve_tool_call(spec.member_instance_id, "record_review_verdict")
+                state.check_profile_enabled(spec.profile_id)
+                t0_mono, t0_iso = time.monotonic(), utc_now_iso()
+                state.enter_inflight()
+                try:
+                    if tool_observer is not None:
+                        tool_observer(spec.member_instance_id, "record_review_verdict")
+                    attempt = state.ensure_member_attempt(spec)
+                    snippet = f"风险/盲区：{risk_or_gap}；建议：{recommendation}"
+                    if referenced_evidence_ids:
+                        snippet += f"（复核依据：{referenced_evidence_ids}）"
+                    ev_id = state.mint_evidence(
+                        file_id=f"review:{dimension[:32]}",
+                        file_version=f"v{state.plan_version}",
+                        filename="独立审查记录",
+                        locator=f"审查维度：{dimension}",
+                        snippet=snippet,
+                        member_run_id=attempt.member_run_id,
+                        step_id=spec.step_id,
+                    )
+                    t1_mono, t1_iso = time.monotonic(), utc_now_iso()
+                    state.record_member_tool_call(
+                        spec=spec,
+                        tool_name="record_review_verdict",
+                        summary=f"登记审查结论：{dimension}（{ev_id}）",
+                        status="completed",
+                        started_mono=t0_mono,
+                        finished_mono=t1_mono,
+                        started_iso=t0_iso,
+                        finished_iso=t1_iso,
+                        evidence_refs=[ev_id],
+                    )
+                    return json.dumps(
+                        {"evidence_id": ev_id, "dimension": dimension, "risk_or_gap": risk_or_gap, "recommendation": recommendation},
+                        ensure_ascii=False,
+                    )
+                finally:
+                    state.leave_inflight()
+
+            return await asyncio.to_thread(_sync)
+
+        tools.extend([evidence_lookup, record_review_verdict])
+
     return tools
 
 
@@ -1163,6 +1377,11 @@ def _build_member_instructions(spec: MemberSpec, scenario: str, active_requireme
         lines.append(f"当前有效要求：{req_text}")
     if scenario == "doc_compare":
         lines.append("重点核对并提取：交付日期与含税金额（若原文无某项则写入 missing）。")
+    elif scenario == "general_research_review":
+        if spec.role == "research":
+            lines.append("请围绕核心维度拆解论据，并逐条调用 record_research_note 登记结构化发现（注明属于 analysis 推演而非伪造联网检索），输出带 evidence_ref 的 JSON。")
+        elif spec.role == "review":
+            lines.append("请先调用 evidence_lookup 审阅前序调研依据，再调用 record_review_verdict 指出盲区、风险、反方权衡与边界条件，输出带 evidence_ref 的 JSON。")
     return lines
 
 

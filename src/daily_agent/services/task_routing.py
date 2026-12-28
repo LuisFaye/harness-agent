@@ -39,6 +39,10 @@ _SIMPLE_GREETING_RE = re.compile(
     r"^(你好|您好|hi|hello|hey|早上好|上午好|下午好|晚上好|谢谢|感谢|你是谁|介绍一下你自己|在吗)[！!。.?？\s]*$",
     re.I,
 )
+_META_CAPABILITY_QUESTION_RE = re.compile(
+    r"^(?:你|你们|系统|平台)?(?:能|可以|支持|会|有)(?:不能|否|吗|用|开启|启用)?.*(?:多智能体|子智能体|智能体协作|团队协作|工具|技能|功能).{0,8}[?？吗呢呀]?$",
+    re.I,
+)
 _EXPLAIN_ONLY_RE = re.compile(
     r"(什么是|是什么|解释一下|只解释|仅解释|解释.*(?:术语|概念|配置)|翻译|润色|总结这一段|仅列|只列.*(?:表名|工作表))",
     re.I,
@@ -47,12 +51,23 @@ _MULTI_DOC_COMPARE_RE = re.compile(
     r"(分别核对|核对|对比|比对|对照|找矛盾|冲突|差异|分歧|不一致|更正公告|合同.*纪要|纪要.*合同|多份材料|两份材料|三份)",
     re.I,
 )
+_DOC_FILE_HINT_RE = re.compile(
+    r"(合同|纪要|材料|文件|附件|PDF|文档|报价单|公告)",
+    re.I,
+)
 _CODE_REVIEW_RE = re.compile(
     r"(代码目录|审阅.*代码|代码审阅|接口定义.*调用|调用端.*定义|字段名不一致|检查.*代码|源码.*审阅)",
     re.I,
 )
 _DATA_ANOMALY_RE = re.compile(
     r"(订单.*退款|退款.*订单|业务表|查异常|异常定位|关联.*净额|按订单号关联|多份数据|交叉核对.*数据)",
+    re.I,
+)
+_COMPLEX_MULTI_ANGLE_RE = re.compile(
+    r"(多视角|多角度|正反两面|利弊.*风险|优缺点.*风险|全面调研|深度调研|深度分析|技术选型|方案评审|架构.*(?:成本|安全|风险)|"
+    r"从.*(?:角度|视角|维度).*(?:分析|评估|对比|评审)|"
+    r"(?:对比|比较).*(?:优缺点|方案|架构|框架|选型)|"
+    r"(?:用|启动|拉起).*(?:多智能体|子智能体).*(?:分析|调研|评审|对比|评估|检查))",
     re.I,
 )
 
@@ -116,15 +131,16 @@ def classify_chat_request(
             reason=f"已点名角色 {profile_id}，直接由受限单智能体处理",
         )
 
-    # 简单问候 / 纯术语或配置解释 -> 快速单智能体路径（额外规划调用为 0）
+    # 简单问候 / 平台能力询问 / 纯术语或配置解释 -> 快速单智能体路径（额外规划调用为 0）
     if execution_preference == "auto" and (
         _SIMPLE_GREETING_RE.match(text)
-        or (_EXPLAIN_ONLY_RE.search(text) and not _MULTI_DOC_COMPARE_RE.search(text))
+        or _META_CAPABILITY_QUESTION_RE.match(text)
+        or (_EXPLAIN_ONLY_RE.search(text) and not _MULTI_DOC_COMPARE_RE.search(text) and not _COMPLEX_MULTI_ANGLE_RE.search(text))
     ):
         return RouteDecision(
             route="single",
             execution_kind="single",
-            reason="简单问答或单一解释请求，保持单智能体直答（0 额外规划调用）",
+            reason="简单问答、能力咨询或单一解释请求，保持单智能体直答（0 额外规划调用）",
         )
 
     # 判断是否应进入多智能体协作
@@ -138,6 +154,12 @@ def classify_chat_request(
     wants_code_review = bool(_CODE_REVIEW_RE.search(text))
     wants_data_anomaly = bool(_DATA_ANOMALY_RE.search(text))
     wants_doc_compare = bool(_MULTI_DOC_COMPARE_RE.search(text))
+    wants_doc_files = bool(_DOC_FILE_HINT_RE.search(text))
+    wants_complex_research = bool(
+        len(text) >= 14
+        and _COMPLEX_MULTI_ANGLE_RE.search(text)
+        and not _META_CAPABILITY_QUESTION_RE.match(text)
+    )
     explicit_team = execution_preference == "team"
 
     if not explicit_team and not resolved_flags.auto_routing:
@@ -147,8 +169,8 @@ def classify_chat_request(
             reason="自动协作路由已关闭，保持单智能体模式",
         )
 
-    # 场景 1：显式协作或明确多材料核对
-    if explicit_team or wants_doc_compare or wants_code_review or wants_data_anomaly:
+    # 场景 1：显式协作、多材料核对、代码审阅、多表异常，或复杂多视角调研/方案评审
+    if explicit_team or wants_doc_compare or wants_code_review or wants_data_anomaly or wants_complex_research:
         if not resolved_flags.team_collaboration:
             if explicit_team:
                 return RouteDecision(
@@ -206,9 +228,20 @@ def classify_chat_request(
                 use_parallel=use_parallel,
             )
 
+        # 无附件（或不足 2 份附件）时的复杂多视角调研 / 方案评审 -> 自动启用资料检索员 + 独立审查员协作
+        if len(attachments) < 2 and wants_complex_research and not (wants_doc_compare and wants_doc_files):
+            return RouteDecision(
+                route="team",
+                execution_kind="team_coordinate",
+                team_mode="coordinate",
+                scenario="general_research_review",
+                reason="识别为复杂多视角分析/方案评审任务，自动委派资料检索员与独立审查员分工核验并综合答复",
+                use_parallel=False,
+            )
+
         # 文档对比 / 三份材料矛盾排查（B & C 类任务 1）
         if len(attachments) < 2:
-            if explicit_team or wants_doc_compare:
+            if explicit_team or (wants_doc_compare and wants_doc_files):
                 return RouteDecision(
                     route="needs_input",
                     execution_kind="team_coordinate",

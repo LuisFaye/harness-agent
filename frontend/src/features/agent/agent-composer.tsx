@@ -47,10 +47,6 @@ interface AgentComposerProps {
   suggestedPrompt?: { text: string; revision: number } | null;
   sessionId: string;
   pendingAttachments: PendingAttachment[];
-  executionPreference?: "auto" | "single" | "team";
-  teamCollaborationAvailable?: boolean;
-  teamDisabledReason?: string | null;
-  onExecutionPreferenceChange?: (pref: "auto" | "single" | "team") => void;
   contextObservation?: Record<string, unknown> | null;
   latestRunUsage?: RunUsage | null;
   queuedMessage?: QueuedMessage | null;
@@ -77,10 +73,6 @@ export function AgentComposer({
   suggestedPrompt,
   sessionId,
   pendingAttachments,
-  executionPreference = "auto",
-  teamCollaborationAvailable = true,
-  teamDisabledReason = null,
-  onExecutionPreferenceChange,
   contextObservation = null,
   latestRunUsage = null,
   queuedMessage = null,
@@ -447,43 +439,6 @@ export function AgentComposer({
                 contextObservation={contextObservation}
                 usage={latestRunUsage}
               />
-              {onExecutionPreferenceChange ? (
-                <div
-                  aria-label="执行模式选择"
-                  className="ml-1 inline-flex items-center rounded-lg border border-border/75 bg-muted/35 p-0.5 text-[10.5px]"
-                  role="group"
-                >
-                  {(
-                    [
-                      ["auto", "自动"],
-                      ["single", "单智能体"],
-                      ["team", "协作核对"],
-                    ] as const
-                  ).map(([value, label]) => {
-                    const disabled = value === "team" && !teamCollaborationAvailable;
-                    const active = executionPreference === value;
-                    return (
-                      <button
-                        aria-pressed={active}
-                        className={cn(
-                          "rounded-md px-2 py-0.5 font-medium transition-colors",
-                          active
-                            ? "bg-background text-primary shadow-2xs"
-                            : "text-muted-foreground hover:text-foreground",
-                          disabled && "cursor-not-allowed opacity-45",
-                        )}
-                        disabled={disabled}
-                        key={value}
-                        onClick={() => onExecutionPreferenceChange(value)}
-                        title={disabled ? (teamDisabledReason || "当前服务不支持多成员协作") : undefined}
-                        type="button"
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
             </PromptInputTools>
 
             <div className="flex shrink-0 items-center gap-2">

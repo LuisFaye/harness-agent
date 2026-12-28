@@ -129,9 +129,23 @@ def build_runtime_capabilities(
     if not f1_ready:
         disabled_reasons["background_execution"] = "后台关页继续（F1）处于独立试验阶段，默认未开放"
     if not f2_ready:
-        disabled_reasons["durable_queue"] = "当前 Agno 2.7.3 未提供持久队列（F2），进程退出恢复保持未开放"
+        if not compat.queue_config_present:
+            disabled_reasons["durable_queue"] = (
+                f"当前 Agno {compat.agno_version} 未提供持久队列（F2），进程退出恢复保持未开放"
+            )
+        elif not compat.f2_durable_queue_supported:
+            disabled_reasons["durable_queue"] = (
+                f"Agno {compat.agno_version} 已提供 QueueConfig 接口，但当前未配置独立持久队列后端或缺少依赖（F2），进程退出恢复保持未开放"
+            )
+        else:
+            disabled_reasons["durable_queue"] = "管理员策略尚未开放持久队列（F2）"
     if not f3_ready:
-        disabled_reasons["scheduler"] = "当前 Agno 2.7.3 MySQL 适配器未提供调度领取实现（F3），请使用现有自动任务入口"
+        if not compat.f3_scheduler_supported:
+            disabled_reasons["scheduler"] = (
+                f"当前 Agno {compat.agno_version} MySQL 适配器未提供调度领取实现或缺少调度依赖（F3），请使用现有自动任务入口"
+            )
+        else:
+            disabled_reasons["scheduler"] = "管理员策略尚未开放 Agno 通用调度（F3），请使用现有自动任务入口"
 
     allowed_prefs = ["auto", "single"]
     if team_ready:
@@ -168,6 +182,13 @@ def build_runtime_capabilities(
         "disabled_reasons": disabled_reasons,
         "agentos_compat": {
             "agno_version": compat.agno_version,
+            "queue_config_present": compat.queue_config_present,
+            "queue_config_source": compat.queue_config_source,
+            "sqlalchemy_installed": compat.sqlalchemy_installed,
+            "croniter_installed": compat.croniter_installed,
+            "mysql_scheduler_adapter_present": compat.mysql_scheduler_adapter_present,
+            "mysql_durable_queue_adapter_present": compat.mysql_durable_queue_adapter_present,
+            "durable_queue_configured": compat.durable_queue_configured,
             "f1_background_available": f1_ready,
             "f2_durable_queue_available": f2_ready,
             "f3_scheduler_available": f3_ready,

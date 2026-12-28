@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, Callable
 
-import httpx
+try:
+    import httpx2 as _mcp_httpx
+except ImportError:
+    import httpx as _mcp_httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -103,14 +106,19 @@ class HttpMcpToolkit:
 
     async def _run(self) -> None:
         try:
-            timeout = httpx.Timeout(self.timeout_seconds, read=300)
-            async with httpx.AsyncClient(headers=self.headers, timeout=timeout) as client:
+            timeout = _mcp_httpx.Timeout(self.timeout_seconds, read=300)
+            async with _mcp_httpx.AsyncClient(headers=self.headers, timeout=timeout) as client:
                 async with streamable_http_client(self.url, http_client=client) as streams:
                     read, write = streams[0:2]
+                    read_timeout: Any = (
+                        float(self.timeout_seconds)
+                        if _mcp_httpx.__name__ == "httpx2"
+                        else timedelta(seconds=self.timeout_seconds)
+                    )
                     async with ClientSession(
                         read,
                         write,
-                        read_timeout_seconds=timedelta(seconds=self.timeout_seconds),
+                        read_timeout_seconds=read_timeout,
                     ) as session:
                         initialization = await session.initialize()
                         await self._load_capabilities(session, initialization)
@@ -129,7 +137,10 @@ class HttpMcpToolkit:
         for tool in tool_page.tools:
             raw_name = str(tool.name)
             public_name = self._public_tool_name(raw_name)
-            input_schema = tool.inputSchema if isinstance(tool.inputSchema, dict) else {}
+            raw_schema = getattr(tool, "input_schema", None)
+            if raw_schema is None:
+                raw_schema = getattr(tool, "inputSchema", None)
+            input_schema = raw_schema if isinstance(raw_schema, dict) else {}
             function = HttpMcpFunction(
                 description=str(tool.description or ""),
                 parameters=input_schema or {"type": "object", "properties": {}},
@@ -265,10 +276,15 @@ class _WorkerSession:
 def _normalize_tool_result(result: Any) -> Any:
     content = list(getattr(result, "content", None) or [])
     text_items = [str(item.text) for item in content if getattr(item, "type", None) == "text"]
-    if getattr(result, "isError", False):
+    is_error = getattr(result, "is_error", None)
+    if is_error is None:
+        is_error = getattr(result, "isError", False)
+    if is_error:
         raise DailyAgentError("\n".join(text_items) or "MCP Tool 返回错误。")
 
-    structured = getattr(result, "structuredContent", None)
+    structured = getattr(result, "structured_content", None)
+    if structured is None and hasattr(result, "structuredContent"):
+        structured = getattr(result, "structuredContent", None)
     if len(text_items) == len(content):
         return "\n".join(text_items)
     return {

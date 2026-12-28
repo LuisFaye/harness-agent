@@ -738,7 +738,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
             "",
             f"- 脱敏轨迹：任务 `{c2['task_id']}` 经 {c2['total_attempts']} 次尝试；第 1 次中断后停在 `{c2['attempt_1_status']}`（{c2['attempt_1_blocker']}）；第 2 次恢复核实已写出 Excel 后直接复用，累计文件写入次数 = **{c2['excel_write_count']}**（`reused_existing_excel = {c2['reused_existing_excel']}`），最终状态 `{c2['attempt_2_status']}`。",
             "- 框架提供 vs 个人实现：Agno `Workflow`/`Step` 提供顺序步骤编排与工具批次存盘；自研 `TaskStore` + `S1ExecutionPolicy` + `S6` 提供跨进程租约、写前登记与 SHA-256 回执核实、缺表/缺列分级局部修复。",
-            "- 尚未解决的限制：当前 Agno 2.7.3 缺少内置跨进程持久队列 `QueueConfig`（F4），长任务后台跨节点分发待后续评估接入；真实模型端到端耗时、费用与大工作簿分区域按需读取（阶段 4.2）尚未实测。",
+            "- 尚未解决的限制：当前 MySQL 部署环境下尚未接入独立 Postgres/Redis 持久队列后端，长任务后台跨节点分发待后续评估接入；真实模型端到端耗时、费用与大工作簿分区域按需读取（阶段 4.2）尚未实测。",
             "",
         ]
     )

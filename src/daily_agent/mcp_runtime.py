@@ -328,7 +328,8 @@ class McpRuntimeManager:
                 raise
             current = await self._recover_connection(server_id, current)
             result = await current.toolkit.session.read_resource(AnyUrl(uri))
-        contents = [item.model_dump(mode="json") for item in result.contents]
+        raw_contents = result if isinstance(result, list) else getattr(result, "contents", [])
+        contents = [item.model_dump(mode="json") for item in raw_contents]
         return guard_mcp_payload(contents, source=f"mcp.resource.{uri}")
 
     async def _render_prompt(self, server_id: str, name: str, arguments: dict[str, str]) -> dict[str, Any]:
@@ -388,21 +389,23 @@ class McpRuntimeManager:
         prompts: list[dict[str, Any]] = []
         try:
             page = await toolkit.session.list_resources()
+            raw_resources = page if isinstance(page, list) else getattr(page, "resources", [])
             resources = [
                 {"uri": str(item.uri), "name": str(item.name or item.uri), "description": item.description}
-                for item in page.resources
+                for item in raw_resources
             ]
         except Exception:
             resources = []
         try:
             page = await toolkit.session.list_prompts()
+            raw_prompts = page if isinstance(page, list) else getattr(page, "prompts", [])
             prompts = [
                 {
                     "name": str(item.name),
                     "description": item.description,
                     "arguments": [argument.model_dump(mode="json") for argument in item.arguments or []],
                 }
-                for item in page.prompts
+                for item in raw_prompts
             ]
         except Exception:
             prompts = []

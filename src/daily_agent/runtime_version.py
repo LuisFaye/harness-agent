@@ -48,6 +48,18 @@ def _compute_backend_build_id() -> str:
 BACKEND_BUILD_ID = _compute_backend_build_id()
 
 
+def get_agno_version() -> str | None:
+    try:
+        return version("agno")
+    except PackageNotFoundError:
+        return None
+
+
+def current_framework_version() -> str:
+    agno_ver = get_agno_version()
+    return f"agno-{agno_ver}" if agno_ver else "unknown"
+
+
 def build_runtime_metadata(workspace_root: Path) -> dict[str, str | None]:
     configured_commit = str(os.getenv("SB_AGENT_COMMIT_SHA") or "").strip()
     commit = configured_commit or _read_git_commit(workspace_root)
@@ -55,10 +67,7 @@ def build_runtime_metadata(workspace_root: Path) -> dict[str, str | None]:
         package_version = version("sb-agent")
     except PackageNotFoundError:
         package_version = "development"
-    try:
-        agno_version = version("agno")
-    except PackageNotFoundError:
-        agno_version = None
+    agno_version = get_agno_version()
     return {
         "version": package_version,
         "commit": commit,

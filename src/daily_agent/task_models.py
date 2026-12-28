@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from daily_agent.runtime_version import current_framework_version
+
 TASK_STATUS_QUEUED = "queued"
 TASK_STATUS_RUNNING = "running"
 TASK_STATUS_WAITING_INPUT = "waiting_input"
@@ -226,7 +228,7 @@ class TaskAttempt:
     attempt_id: str
     run_id: str
     framework_run_id: str | None = None
-    framework_version: str = "agno-2.7.3"
+    framework_version: str = field(default_factory=current_framework_version)
     step_id: str | None = None
     previous_run_id: str | None = None
     attempt_number: int = 1
@@ -241,7 +243,11 @@ class TaskAttempt:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TaskAttempt":
-        return cls(**raw)
+        data = dict(raw)
+        raw_ver = data.get("framework_version")
+        if not isinstance(raw_ver, str) or not raw_ver.strip():
+            data["framework_version"] = "unknown"
+        return cls(**data)
 
 
 @dataclass

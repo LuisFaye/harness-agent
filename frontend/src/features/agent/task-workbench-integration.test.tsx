@@ -320,7 +320,8 @@ describe("R15: AgentPage mounts TaskPlanPanel and ArtifactCard mounts Deliverabl
     );
 
     expect(await screen.findByText("服务版本需更新")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "协作核对" })).toBeDisabled();
+    // 输入框不再暴露手动“协作核对/单智能体”切换按钮，由服务端按任务复杂度自动调度
+    expect(screen.queryByRole("button", { name: "协作核对" })).not.toBeInTheDocument();
 
     cleanup();
     vi.restoreAllMocks();
@@ -482,8 +483,10 @@ describe("R15: AgentPage mounts TaskPlanPanel and ArtifactCard mounts Deliverabl
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText("协作可用")).toBeInTheDocument();
     expect(await screen.findByText("合同核对员")).toBeInTheDocument();
+    // 正常协作就绪时不展示冗余顶栏提示与手动切换按钮
+    expect(screen.queryByText("协作可用")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "协作核对" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "查看依据" }));
     expect(await screen.findByText("Delivery June 15, Tax Amount 120 WAN")).toBeInTheDocument();
   });

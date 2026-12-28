@@ -20,7 +20,7 @@ import logging
 from math import isfinite
 from typing import Any
 
-from agno.models.metrics import MessageMetrics
+from agno.metrics import MessageMetrics
 from agno.models.openai import OpenAIChat
 from daily_agent.model_request_capture import (
     is_capturing_model_requests,

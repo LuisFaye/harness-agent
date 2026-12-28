@@ -53,8 +53,6 @@ export function AgentPage() {
     retry: false,
   });
   const capabilities = capabilitiesQuery.data;
-  const teamAvailable = capabilities ? capabilities.features.team_collaboration : true;
-  const teamDisabledReason = capabilities?.disabled_reasons?.team_collaboration ?? null;
   const workspace = useAgentWorkspace(sessionId, sessionKeyword);
   const traceTaskId = workspace.projection?.timelineItems
     .map((item) => item.details?.task_id)
@@ -121,10 +119,6 @@ export function AgentPage() {
     <AgentComposer
       variant={isEmptyWelcome ? "welcome" : "dock"}
       suggestedPrompt={suggestedPrompt}
-      executionPreference={teamAvailable ? workspace.executionPreference : (workspace.executionPreference === "team" ? "auto" : workspace.executionPreference)}
-      teamCollaborationAvailable={teamAvailable}
-      teamDisabledReason={teamDisabledReason}
-      onExecutionPreferenceChange={workspace.setExecutionPreference}
       contextObservation={workspace.contextObservation}
       isRunning={workspace.isRunning}
       isUploading={workspace.isUploading}
@@ -191,23 +185,17 @@ export function AgentPage() {
               <h1 className="truncate text-sm font-semibold tracking-tight text-foreground" id="agent-page-title">
                 {sessionTitle}
               </h1>
-              {capabilities ? (
+              {capabilities && capabilities.status !== "collaboration_ready" ? (
                 <span
                   className={cn(
                     "hidden shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium sm:inline-flex",
-                    capabilities.status === "collaboration_ready"
-                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                      : capabilities.status === "legacy_backend"
-                        ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        : "border-border bg-muted/50 text-muted-foreground",
+                    capabilities.status === "legacy_backend"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : "border-border bg-muted/50 text-muted-foreground",
                   )}
                   title={capabilities.status_message}
                 >
-                  {capabilities.status === "collaboration_ready"
-                    ? "协作可用"
-                    : capabilities.status === "legacy_backend"
-                      ? "服务版本需更新"
-                      : "仅单智能体"}
+                  {capabilities.status === "legacy_backend" ? "服务版本需更新" : "仅单智能体"}
                 </span>
               ) : null}
               {workspace.isRunning ? (
