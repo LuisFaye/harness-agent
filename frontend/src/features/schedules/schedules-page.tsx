@@ -100,8 +100,8 @@ export function SchedulesPage() {
         </Button>
       </PageHeader>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-3">
-        <SummaryCard icon={<CalendarCheck />} label="全部任务" value={jobs.length} />
+      <div className="mt-5 grid gap-2.5 sm:grid-cols-3">
+        <SummaryCard icon={<CalendarCheck />} label="历史调度总数" value={jobs.length} />
         <SummaryCard icon={<Timer />} label="已启用" tone="success" value={activeCount} />
         <SummaryCard icon={<CirclePause />} label="已暂停" tone="warning" value={pausedCount} />
       </div>
@@ -181,15 +181,15 @@ function SummaryCard({
   tone?: "neutral" | "success" | "warning";
 }) {
   const toneClass = tone === "success"
-    ? "border-success/15 bg-success/10 text-success"
+    ? "border-success/20 bg-success/10 text-success"
     : tone === "warning"
-      ? "border-warning/15 bg-warning/10 text-warning"
-      : "border-primary/15 bg-primary-soft text-primary";
+      ? "border-warning/20 bg-warning/10 text-warning"
+      : "border-border bg-muted/60 text-foreground";
   return (
-    <article className="flex items-center gap-3.5 rounded-2xl border border-border/85 bg-card p-4 shadow-2xs transition-all duration-150 hover:border-border hover:shadow-xs">
-      <span aria-hidden="true" className={`grid size-10.5 place-items-center rounded-xl border [&>svg]:size-5 ${toneClass}`}>{icon}</span>
+    <article className="flex items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-3">
+      <span aria-hidden="true" className={`grid size-9 place-items-center rounded-lg border [&>svg]:size-4 ${toneClass}`}>{icon}</span>
       <div>
-        <strong className="block font-mono text-2xl font-semibold tracking-tight tabular-nums">{value}</strong>
+        <strong className="block font-mono text-xl leading-6 font-semibold tracking-tight tabular-nums">{value}</strong>
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
       </div>
     </article>

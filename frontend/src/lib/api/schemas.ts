@@ -15,6 +15,8 @@ export const clientMessageSchema = z.object({
   created_at: z.string().nullable().optional(),
 });
 
+export const permissionModeSchema = z.enum(["ask", "auto_edit", "full_access"]);
+
 export const askRequestSchema = z.object({
   query: z.string().min(1),
   client_request_id: z.string().min(1).optional(),
@@ -22,6 +24,7 @@ export const askRequestSchema = z.object({
   task_id: z.string().optional(),
   execution_preference: z.enum(["auto", "single", "team"]).optional(),
   profile_id: z.string().optional(),
+  permission_mode: permissionModeSchema.optional(),
   user_id: z.string().min(1),
   session_id: z.string().min(1),
   client_messages: z.array(clientMessageSchema),
@@ -204,6 +207,7 @@ export const runCancelResponseSchema = z.object({
   message: z.string(),
 });
 
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
 export type AskRequest = z.infer<typeof askRequestSchema>;
 export type SessionSummary = z.infer<typeof sessionSummarySchema>;
 export type SessionListResponse = z.infer<typeof sessionListResponseSchema>;

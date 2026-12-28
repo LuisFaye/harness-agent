@@ -168,15 +168,15 @@ export function RegisterPage() {
 function AuthLayout({ children, description, title }: { children: React.ReactNode; description: string; title: string }) {
   return (
     <main className="auth-layout relative grid min-h-svh place-items-center px-4 py-10">
-      <div className="liquid-glass-pill fixed top-5 right-5 z-20 rounded-xl p-0.5">
+      <div className="fixed top-4 right-4 z-20 rounded-lg border border-border bg-card p-0.5 shadow-2xs">
         <ThemeToggle />
       </div>
-      <section className="liquid-glass w-full max-w-[420px] rounded-[24px] p-7 sm:p-8">
-        <div className="mb-7 flex items-center gap-3.5">
-          <AgentMark className="size-10 rounded-[12px] [&_svg]:size-5" />
+      <section className="w-full max-w-[400px] p-6 sm:p-7">
+        <div className="mb-6 flex items-center gap-3">
+          <AgentMark className="size-9 rounded-[9px]" />
           <div>
-            <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">{title}</h1>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
+            <h1 className="text-[17px] font-semibold tracking-[-0.025em] text-foreground">{title}</h1>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
           </div>
         </div>
         {children}
@@ -200,13 +200,13 @@ function AuthField({ autoComplete, help, icon: Icon, label, minLength, onChange,
   const isPassword = type === "password";
   const resolvedType = isPassword && revealed ? "text" : type;
   return (
-    <label className="block space-y-1.5 text-sm font-medium">
+    <label className="block space-y-1.5 text-xs font-medium text-foreground">
       <span>{label}{help ? <span className="ml-2 font-normal text-muted-foreground">{help}</span> : null}</span>
-      <span className="flex items-center rounded-xl border border-border bg-white/80 px-3.5 shadow-2xs transition-colors focus-within:border-primary/50 focus-within:ring-3 focus-within:ring-ring/20 dark:border-white/12 dark:bg-slate-950/60">
-        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <span className="flex items-center rounded-lg border border-border bg-card px-3 transition-colors focus-within:border-input focus-within:ring-2 focus-within:ring-ring/25">
+        <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <input
           autoComplete={autoComplete}
-          className="h-10.5 w-full bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground/65"
+          className="h-9.5 w-full bg-transparent px-2.5 text-sm outline-none placeholder:text-muted-foreground/65"
           minLength={minLength}
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
@@ -217,7 +217,7 @@ function AuthField({ autoComplete, help, icon: Icon, label, minLength, onChange,
         {isPassword ? (
           <button
             aria-label={revealed ? "隐藏密码" : "显示密码"}
-            className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             onClick={() => setRevealed((current) => !current)}
             tabIndex={-1}
             type="button"

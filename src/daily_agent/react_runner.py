@@ -217,6 +217,7 @@ class AgentLoopRunner:
         working_state_tracker: WorkingStateTracker | None = None,
         turn_overrides: tuple[tuple[str, str], ...] = (),
         turn=None,
+        permission_mode: str = "ask",
     ) -> ExecutionResult:
         """执行主循环，并在窗口内截获发给模型的 OpenAI 兼容请求体。"""
         with capturing_model_requests():
@@ -232,6 +233,7 @@ class AgentLoopRunner:
                 working_state_tracker=working_state_tracker,
                 turn_overrides=turn_overrides,
                 turn=turn,
+                permission_mode=permission_mode,
             )
             # 必须在 with 内 snapshot，否则 ContextVar 复位后读不到本轮记录。
             return replace(result, model_requests=snapshot_captured_model_requests())
@@ -249,6 +251,7 @@ class AgentLoopRunner:
         working_state_tracker: WorkingStateTracker | None = None,
         turn_overrides: tuple[tuple[str, str], ...] = (),
         turn=None,
+        permission_mode: str = "ask",
     ) -> ExecutionResult:
         pending_record = self.pause_store.get_record(user_id=user_id, session_id=session_id)
         # HTTP 请求已经分配 run_id 时必须优先使用，避免事件流编号和 Agno 编号分叉。
@@ -265,6 +268,7 @@ class AgentLoopRunner:
                 run_id=effective_run_id,
                 extra_context_instructions=extra_context_instructions,
                 cancellation_check=cancellation_check,
+                permission_mode=permission_mode,
             )
         if cancellation_check and cancellation_check():
             return self._cancelled_result(run_id=effective_run_id)
@@ -304,14 +308,16 @@ class AgentLoopRunner:
                 "tool_call_limit": self.max_tool_calls,
                 "tool_hooks": [loop_control.tool_hook],
             }
-            if turn_overrides:
-                import inspect
+            import inspect
 
-                f_sig = inspect.signature(selected_factory)
-                if "turn_overrides" in f_sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in f_sig.parameters.values()
-                ):
-                    factory_kwargs["turn_overrides"] = turn_overrides
+            f_sig = inspect.signature(selected_factory)
+            accepts_var_kw = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in f_sig.parameters.values()
+            )
+            if turn_overrides and ("turn_overrides" in f_sig.parameters or accepts_var_kw):
+                factory_kwargs["turn_overrides"] = turn_overrides
+            if permission_mode != "ask" and ("permission_mode" in f_sig.parameters or accepts_var_kw):
+                factory_kwargs["permission_mode"] = permission_mode
             if turn:
                 loop_control.project_id = turn.project_id
                 loop_control.authorization_check = lambda name, args: turn.governance.check_tool_invocation(
@@ -466,6 +472,7 @@ class AgentLoopRunner:
         run_id: str,
         extra_context_instructions: str | None = None,
         cancellation_check: CancellationCheck | None = None,
+        permission_mode: str = "ask",
     ) -> ExecutionResult:
         normalized_query = "".join(str(query or "").strip().lower().split())
         if normalized_query in {"取消", "算了", "不用了", "停止"}:
@@ -510,15 +517,24 @@ class AgentLoopRunner:
                 loop_control.project_id = turn.project_id
                 loop_control.authorization_check = lambda name, args: turn.governance.check_tool_invocation(
                     user_id=user_id, project_id=turn.project_id, task_id=None, tool_id=name)
-            agent = self.agent_factory(
+            resume_kwargs: dict[str, Any] = {
                 **(turn.options(pending=True) if turn else {}),
-                user_id=user_id,
-                session_id=session_id,
-                run_id=run_id,
-                extra_context_instructions=extra_context_instructions,
-                tool_call_limit=self.max_tool_calls,
-                tool_hooks=[loop_control.tool_hook],
-            )
+                "user_id": user_id,
+                "session_id": session_id,
+                "run_id": run_id,
+                "extra_context_instructions": extra_context_instructions,
+                "tool_call_limit": self.max_tool_calls,
+                "tool_hooks": [loop_control.tool_hook],
+            }
+            if permission_mode != "ask":
+                import inspect
+
+                f_sig = inspect.signature(self.agent_factory)
+                if "permission_mode" in f_sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in f_sig.parameters.values()
+                ):
+                    resume_kwargs["permission_mode"] = permission_mode
+            agent = self.agent_factory(**resume_kwargs)
             if turn:
                 turn.audit.update(getattr(agent, "_harness_runtime_audit", {}))
         except MissingConfigError as exc:

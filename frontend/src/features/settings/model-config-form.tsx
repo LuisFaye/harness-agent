@@ -13,7 +13,7 @@ interface ModelConfigFormProps {
   onSave: (payload: ModelConfigWritePayload) => Promise<ModelConfigResponse>;
 }
 
-const inputClass = "mt-1.5 h-10 w-full rounded-xl border border-border/85 bg-background px-3.5 text-sm shadow-2xs outline-none transition-colors focus:border-primary/45 focus:ring-3 focus:ring-ring/20";
+const inputClass = "mt-1.5 h-9.5 w-full rounded-lg border border-border bg-card px-3 text-sm outline-none transition-colors focus:border-input focus:ring-2 focus:ring-ring/25";
 
 export function ModelConfigForm({ config, pending, onDirtyChange, onSave }: ModelConfigFormProps) {
   const [provider, setProvider] = useState<"openai_compatible" | "dashscope">(config.config.provider === "dashscope" ? "dashscope" : "openai_compatible");
@@ -119,31 +119,31 @@ export function ModelConfigForm({ config, pending, onDirtyChange, onSave }: Mode
   }
 
   return (
-    <form className="rounded-2xl border border-border/85 bg-card p-5 shadow-2xs sm:p-6" onSubmit={submit}>
-      <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Model</p>
-        <h2 className="mt-1 font-semibold tracking-tight">模型配置</h2>
-        <p className="mt-1 text-sm text-muted-foreground">保存后写入本地配置；环境变量仍具有更高优先级。</p>
+    <form className="rounded-xl border border-border bg-card p-5 sm:p-6" onSubmit={submit}>
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+        <div>
+          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">模型配置</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">保存后写入本地配置；环境变量仍具有更高优先级。</p>
+        </div>
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-[11.5px] text-muted-foreground" role="status">
+          <span className={`size-1.5 rounded-full ${dirty ? "bg-warning" : "bg-success"}`} />
+          {dirty ? "有未保存修改" : "已保存"}
+        </p>
       </header>
-
-      <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground" role="status">
-        <span className={`size-1.5 rounded-full ${dirty ? "bg-warning" : "bg-success"}`} />
-        {dirty ? "有未保存的修改，点击保存配置后生效。" : "当前配置已保存。"}
-      </p>
       <fieldset disabled={pending}>
-      <div className="mt-6 grid gap-5 sm:grid-cols-2">
-        <label className="text-sm font-medium">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <label className="text-xs font-medium text-foreground">
           Provider
-          <select className={inputClass} onChange={(event) => setProvider(event.target.value as typeof provider)} value={provider}>
+          <select className={`workbench-select ${inputClass}`} onChange={(event) => setProvider(event.target.value as typeof provider)} value={provider}>
             <option value="openai_compatible">OpenAI 兼容</option>
             <option value="dashscope">DashScope</option>
           </select>
         </label>
-        <div className="text-sm font-medium sm:col-span-2">
+        <div className="text-xs font-medium text-foreground sm:col-span-2">
           <label htmlFor="model-selection">模型</label>
           <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
             <select
-              className={`${inputClass} mt-0 min-w-0 flex-1`}
+              className={`workbench-select ${inputClass} mt-0 min-w-0 flex-1`}
               disabled={pending || fetchModelsMutation.isPending}
               id="model-selection"
               onChange={(event) => setModelId(event.target.value)}

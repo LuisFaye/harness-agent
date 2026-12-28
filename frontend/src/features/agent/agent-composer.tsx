@@ -17,7 +17,8 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
-  useEffect,
+  type Ref,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -31,20 +32,27 @@ import {
   PromptInputTextarea,
   PromptInputTools,
 } from "@/components/ai-elements/prompt-input";
+import { THINKING_VARIANTS, useOptionalTheme } from "@/app/theme-provider";
+import { AgentThinking } from "@/components/ui/agent-thinking";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/auth-provider";
-import type { RunUsage } from "@/lib/api/schemas";
+import type { PermissionMode, RunUsage } from "@/lib/api/schemas";
 import { cn } from "@/lib/utils";
 
 import { isImageFile } from "./attachment-preview";
 import { ContextUsageDialog } from "./context-usage-dialog";
+import { PermissionModeSelector } from "./permission-mode-selector";
 import { QueuedMessageCard } from "./queued-message-card";
 import { SlashSkillMenu, useSlashSkillMenu } from "./slash-skill-menu";
 import type { PendingAttachment, QueuedMessage } from "./use-agent-workspace";
 
+export interface AgentComposerHandle {
+  insertSuggestion: (text: string) => void;
+}
+
 interface AgentComposerProps {
   variant?: "welcome" | "dock";
-  suggestedPrompt?: { text: string; revision: number } | null;
+  ref?: Ref<AgentComposerHandle>;
   sessionId: string;
   pendingAttachments: PendingAttachment[];
   contextObservation?: Record<string, unknown> | null;
@@ -55,6 +63,8 @@ interface AgentComposerProps {
   isStopping?: boolean;
   uploadNotice?: string | null;
   waitingConfirmation?: boolean;
+  permissionMode?: PermissionMode;
+  onPermissionModeChange?: (mode: PermissionMode) => void;
   onConfirm?: () => void;
   onCancelConfirmation?: () => void;
   onRetryAttachment?: (localId: string) => Promise<void>;
@@ -70,7 +80,7 @@ interface AgentComposerProps {
 
 export function AgentComposer({
   variant = "dock",
-  suggestedPrompt,
+  ref,
   sessionId,
   pendingAttachments,
   contextObservation = null,
@@ -81,8 +91,8 @@ export function AgentComposer({
   isStopping = false,
   uploadNotice = null,
   waitingConfirmation = false,
-  onConfirm,
-  onCancelConfirmation,
+  permissionMode = "ask",
+  onPermissionModeChange,
   onRetryAttachment = async () => {},
   onCancelUpload = () => {},
   onQueuedEditingChange = () => {},
@@ -94,12 +104,14 @@ export function AgentComposer({
   onRemoveAttachment,
 }: AgentComposerProps) {
   const { user } = useAuth();
+  const theme = useOptionalTheme();
+  const thinkingVariant = theme?.thinkingVariant ?? "wave";
   const [draft, setDraft] = useState("");
   const [cursorPosition, setCursorPosition] = useState(0);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const dragDepthRef = useRef(0);
   const composingRef = useRef(false);
-  const consumedSuggestionRef = useRef<number | null>(null);
+  const lastSuggestion = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const storageKey = `sb-agent-draft:v2:${user!.id}:${sessionId}`;
@@ -116,6 +128,7 @@ export function AgentComposer({
     } catch {
       setDraft("");
     }
+    lastSuggestion.current = null;
     setCursorPosition(0);
   }, [storageKey]);
 
@@ -132,12 +145,17 @@ export function AgentComposer({
     }
   }, [draft]);
 
-  useEffect(() => {
-    if (!suggestedPrompt || consumedSuggestionRef.current === suggestedPrompt.revision) return;
-    consumedSuggestionRef.current = suggestedPrompt.revision;
-    updateDraft(suggestedPrompt.text);
-    textareaRef.current?.focus();
-  }, [suggestedPrompt, storageKey]);
+  // 示例只写入当前输入框。切换示例时替换原示例，保留用户自己的文字。
+  useImperativeHandle(ref, () => ({
+    insertSuggestion(text) {
+      const previous = lastSuggestion.current;
+      const prefix = previous && draft.endsWith(previous) ? draft.slice(0, -previous.length) : draft;
+      const next = prefix && !prefix.endsWith("\n") ? `${prefix}\n${text}` : prefix + text;
+      lastSuggestion.current = text;
+      updateDraft(next);
+      restoreCursorPosition(next.length);
+    },
+  }));
 
   function updateDraft(value: string) {
     setDraft(value);
@@ -254,15 +272,42 @@ export function AgentComposer({
     }
   }
 
+  function cycleThinkingVariant() {
+    if (!theme) return;
+    const currentIndex = THINKING_VARIANTS.findIndex((item) => item.id === theme.thinkingVariant);
+    const next = THINKING_VARIANTS[(currentIndex + 1) % THINKING_VARIANTS.length]!;
+    theme.setThinkingVariant(next.id);
+  }
+
   return (
     <div
       className={cn(
         "conversation-composer shrink-0",
-        isWelcome ? "mx-auto w-full pb-2" : "is-dock px-4 pt-1 pb-2.5 sm:px-6",
+        isWelcome ? "is-welcome" : "is-dock px-4 pt-1 pb-2.5 sm:px-6",
       )}
     >
+      {isRunning && !isWelcome ? (
+        <div className="composer-thinking-bar mb-2 flex items-center justify-between gap-2 px-1">
+          <AgentThinking
+            label={isStopping ? "正在停止任务" : "智能体思考中"}
+            showTimer
+            tone={isStopping ? "subtle" : "default"}
+            variant={thinkingVariant}
+          />
+          {theme ? (
+            <button
+              className="rounded-md px-1.5 py-0.5 text-[11px] text-(--text-tertiary) transition-colors hover:bg-muted hover:text-foreground"
+              onClick={cycleThinkingVariant}
+              title="点击切换思考动效样式"
+              type="button"
+            >
+              {THINKING_VARIANTS.find((item) => item.id === thinkingVariant)?.label ?? "点波"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <label className="sr-only" htmlFor="agent-message">
-        发送给 SB Agent
+        发送给 Harness Agent
       </label>
       <div
         className="relative"
@@ -273,16 +318,16 @@ export function AgentComposer({
       >
         <PromptInput
           className={cn(
-            "composer-shadow relative",
-            isWelcome ? "rounded-[20px] p-3.5 sm:p-4" : "rounded-[20px] px-3.5 py-2.5",
-            isDraggingFiles && "border-primary/60 ring-3 ring-primary/15",
+            "relative",
+            isWelcome ? "p-3 sm:p-3.5" : "px-3 py-2.5",
+            isDraggingFiles && "border-foreground/40 ring-3 ring-foreground/10",
           )}
           onSubmit={submit}
         >
           {isDraggingFiles ? (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-1.5 z-30 flex items-center justify-center gap-2 rounded-[15px] border border-dashed border-primary/50 bg-primary/8 text-xs font-medium text-primary backdrop-blur-xs"
+              className="pointer-events-none absolute inset-1.5 z-30 flex items-center justify-center gap-2 rounded-xl border border-dashed border-foreground/35 bg-card/95 text-xs font-medium text-foreground backdrop-blur-xs"
             >
               <Upload className="size-4" />
               <span>释放以上传附件</span>
@@ -290,7 +335,7 @@ export function AgentComposer({
           ) : null}
           {waitingConfirmation ? (
             <div
-              className="mx-1 my-1 flex items-center gap-2 border-b border-border/50 pb-1.5 pt-0.5 text-xs text-muted-foreground"
+              className="mx-1 mb-1.5 flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/8 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300"
               role="status"
             >
               <span className="size-1.5 shrink-0 rounded-full bg-amber-500 animate-pulse" />
@@ -322,7 +367,7 @@ export function AgentComposer({
                 return (
                   <div
                     className={cn(
-                      "composer-attachment-chip relative flex max-w-full items-center gap-2 rounded-lg border border-border/75 bg-background/80 px-2 py-1 text-left text-xs",
+                      "composer-attachment-chip relative flex max-w-full items-center gap-2 rounded-lg border border-border bg-muted/50 px-2 py-1 text-left text-xs",
                       item.error && "border-destructive/40 bg-destructive/5",
                     )}
                     key={item.localId}
@@ -330,12 +375,12 @@ export function AgentComposer({
                     {isImage && item.previewUrl ? (
                       <img
                         alt=""
-                        className="size-7 shrink-0 rounded-md object-cover"
+                        className="size-6.5 shrink-0 rounded object-cover"
                         src={item.previewUrl}
                       />
                     ) : (
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/70">
-                        <FileText aria-hidden="true" className="size-3.5 text-primary" />
+                      <span className="flex size-6.5 shrink-0 items-center justify-center rounded border border-border bg-card">
+                        <FileText aria-hidden="true" className="size-3.5 text-muted-foreground" />
                       </span>
                     )}
                     <span className="min-w-0 flex-1">
@@ -373,6 +418,10 @@ export function AgentComposer({
           <PromptInputBody>
             <PromptInputTextarea
               id="agent-message"
+              aria-controls={slashSkillMenu.isOpen ? "composer-skills" : undefined}
+              aria-activedescendant={slashSkillMenu.isOpen && slashSkillMenu.items.length
+                ? `composer-skill-${slashSkillMenu.highlightedIndex}`
+                : undefined}
               ref={textareaRef}
               onChange={(event) => {
                 updateDraft(event.target.value);
@@ -394,13 +443,13 @@ export function AgentComposer({
                 ? "可继续起草，排队消息发送后可提交下一条…"
                 : isRunning
                   ? "继续输入，按 Enter 排队发送…"
-                  : "输入问题，或输入 / 调用技能…"}
+                  : "描述任务，或输入 / 选择技能…"}
               rows={1}
               value={draft}
             />
           </PromptInputBody>
-          <PromptInputFooter className="mt-1 min-h-7">
-            <PromptInputTools className="min-w-0 flex-1 items-center gap-1">
+          <PromptInputFooter className="composer-footer mt-1.5 min-h-8 gap-2">
+            <PromptInputTools className="min-w-0 flex-1 items-center gap-0.5">
               <input
                 accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.webp,.gif,image/*"
                 aria-label="选择要上传的附件"
@@ -413,19 +462,20 @@ export function AgentComposer({
               />
               <PromptInputButton
                 aria-label="添加附件"
-                className="size-7 rounded-lg text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                className="size-8 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
                 onClick={() => fileInputRef.current?.click()}
                 size="icon-sm"
-                title="添加附件（支持粘贴截图）"
+                title="添加附件（支持粘贴截图与拖拽）"
               >
                 {isUploading
                   ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-                  : <Paperclip aria-hidden="true" className="size-3.5" />}
+                  : <Paperclip aria-hidden="true" className="size-4" />}
               </PromptInputButton>
               <button
                 aria-label="插入斜杠技能"
-                className="grid size-7 shrink-0 place-items-center rounded-lg font-mono text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 onClick={() => {
+                  slashSkillMenu.reopen();
                   const next = draft.endsWith("/") ? draft : `${draft}${draft && !draft.endsWith(" ") ? " " : ""}/`;
                   updateDraft(next);
                   restoreCursorPosition(next.length);
@@ -433,30 +483,37 @@ export function AgentComposer({
                 title="输入 / 调用技能"
                 type="button"
               >
-                /
+                <span className="grid size-4 place-items-center rounded border border-current/50 font-mono text-[10.5px]">/</span>
+                <span className="hidden sm:inline">技能</span>
               </button>
               <ContextUsageDialog
                 contextObservation={contextObservation}
                 usage={latestRunUsage}
               />
+              {onPermissionModeChange ? (
+                <PermissionModeSelector
+                  onChange={onPermissionModeChange}
+                  value={permissionMode}
+                />
+              ) : null}
             </PromptInputTools>
 
             <div className="flex shrink-0 items-center gap-2">
               {!isRunning && !queuedMessage ? (
-                <span className="hidden select-none text-[11px] text-muted-foreground/55 sm:inline">
+                <span className="composer-shortcuts hidden select-none text-[11.5px] text-muted-foreground/75 md:inline">
                   Enter 发送 · Shift+Enter 换行
                 </span>
               ) : null}
               {isRunning ? (
                 <div className="flex items-center gap-1.5">
                   <Button aria-label={isStopping ? "正在停止当前任务" : "停止当前任务"} disabled={isStopping} onClick={() => void onStop()} size="sm" type="button" variant="outline">
-                    {isStopping ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Square aria-hidden="true" />}
+                    {isStopping ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Square aria-hidden="true" className="size-3 fill-current" />}
                     {isStopping ? "停止中…" : "停止"}
                   </Button>
                   {!queuedMessage ? (
                     <Button
                       aria-label="排队发送消息"
-                      className="rounded-full"
+                      className="rounded-lg"
                       disabled={!canSend}
                       size="sm"
                       type="submit"
@@ -476,10 +533,10 @@ export function AgentComposer({
                   aria-label="发送消息"
                   title="发送消息 (Enter)"
                   className={cn(
-                    "size-8 rounded-full p-0 transition-all duration-150",
+                    "size-8 rounded-full p-0 transition-all duration-160 active:scale-95",
                     canSend
-                      ? "bg-foreground text-background shadow-xs hover:bg-foreground/90"
-                      : "bg-muted text-muted-foreground shadow-none",
+                      ? "bg-(--accent-cta) text-(--accent-cta-fg) shadow-xs hover:bg-(--accent-cta-hover) hover:text-(--accent-cta-fg)"
+                      : "bg-muted text-muted-foreground/50 disabled:opacity-100",
                   )}
                   disabled={!canSend}
                   size="icon-sm"

@@ -1085,7 +1085,18 @@ def _build_scoped_member_tools(
         ) -> str:
             """登记一条结构化调研/分析发现并签发服务端证据编号。source_kind 仅可填 analysis / project_knowledge / web_search。"""
             def _sync() -> str:
-                state.reserve_tool_call(spec.member_instance_id, "record_research_note")
+                try:
+                    state.reserve_tool_call(spec.member_instance_id, "record_research_note")
+                except RuntimeError as exc:
+                    if "预算上限" in str(exc):
+                        return json.dumps(
+                            {
+                                "budget_exhausted": True,
+                                "message": "已达到工具调用上限，请不要再调用工具，立即基于已签发的依据输出最终 JSON 结论。",
+                            },
+                            ensure_ascii=False,
+                        )
+                    raise
                 state.check_profile_enabled(spec.profile_id)
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
@@ -1173,7 +1184,18 @@ def _build_scoped_member_tools(
         ) -> str:
             """登记独立审查发现（风险、假设漏洞、反方权衡或边界条件）并签发审查依据编号。"""
             def _sync() -> str:
-                state.reserve_tool_call(spec.member_instance_id, "record_review_verdict")
+                try:
+                    state.reserve_tool_call(spec.member_instance_id, "record_review_verdict")
+                except RuntimeError as exc:
+                    if "预算上限" in str(exc):
+                        return json.dumps(
+                            {
+                                "budget_exhausted": True,
+                                "message": "已达到工具调用上限，请不要再调用工具，立即基于已签发的审查依据输出最终 JSON 结论。",
+                            },
+                            ensure_ascii=False,
+                        )
+                    raise
                 state.check_profile_enabled(spec.profile_id)
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
@@ -1379,9 +1401,9 @@ def _build_member_instructions(spec: MemberSpec, scenario: str, active_requireme
         lines.append("重点核对并提取：交付日期与含税金额（若原文无某项则写入 missing）。")
     elif scenario == "general_research_review":
         if spec.role == "research":
-            lines.append("请围绕核心维度拆解论据，并逐条调用 record_research_note 登记结构化发现（注明属于 analysis 推演而非伪造联网检索），输出带 evidence_ref 的 JSON。")
+            lines.append("请围绕核心维度合并提炼为 3~5 条结构化发现，调用 record_research_note 登记（最多 5 次，切勿拆成过多细碎条目；注明属于 analysis 推演而非伪造联网检索），然后直接输出带 evidence_ref 的 JSON。")
         elif spec.role == "review":
-            lines.append("请先调用 evidence_lookup 审阅前序调研依据，再调用 record_review_verdict 指出盲区、风险、反方权衡与边界条件，输出带 evidence_ref 的 JSON。")
+            lines.append("请先调用 1 次 evidence_lookup 审阅前序调研依据，再调用 record_review_verdict 登记 2~4 条关键盲区、风险、反方权衡与边界条件（最多 4 次），然后直接输出带 evidence_ref 的 JSON。")
     return lines
 
 
@@ -1761,23 +1783,27 @@ class TeamCollaborationRunner:
         run_output_obj: Any = None
         member_error_seen: dict[str, str] = {}
 
+        timeout_seconds = max(30, int(getattr(rec.budget, "max_duration_seconds", 180) or 180))
         try:
-            final_response_text, framework_run_id, run_output_obj = await self._execute_agno_team_pass(
-                rec=rec,
-                active_specs=active_specs,
-                spec_by_id=spec_by_id,
-                reused_summaries=reused_summaries,
-                state=state,
-                dispatcher=dispatcher,
-                model_factory=model_factory,
-                effective_mode=effective_mode,
-                scenario=scenario,
-                route_reason=route_reason,
-                user_id=user_id,
-                session_id=session_id,
-                attempt_no=attempt_no,
-                emit_delta=emit_delta,
-                member_error_seen=member_error_seen,
+            final_response_text, framework_run_id, run_output_obj = await asyncio.wait_for(
+                self._execute_agno_team_pass(
+                    rec=rec,
+                    active_specs=active_specs,
+                    spec_by_id=spec_by_id,
+                    reused_summaries=reused_summaries,
+                    state=state,
+                    dispatcher=dispatcher,
+                    model_factory=model_factory,
+                    effective_mode=effective_mode,
+                    scenario=scenario,
+                    route_reason=route_reason,
+                    user_id=user_id,
+                    session_id=session_id,
+                    attempt_no=attempt_no,
+                    emit_delta=emit_delta,
+                    member_error_seen=member_error_seen,
+                ),
+                timeout=timeout_seconds,
             )
 
             # 4. S6 独立验收
@@ -2058,6 +2084,30 @@ class TeamCollaborationRunner:
                 concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
                 stop_reason=str(exc),
             )
+        except TimeoutError:
+            logger.warning("TeamCollaborationRunner 执行超时: task_id=%s timeout_s=%s", rec.task_id, timeout_seconds)
+            try:
+                failed_task = self.task_store.finish_task(
+                    rec.task_id,
+                    user_id=user_id,
+                    lease_token=lease_token,
+                    status=TASK_STATUS_FAILED,
+                    blocker=f"协作任务超过 {timeout_seconds} 秒未完成，已自动超时停止。",
+                    next_action="可缩小范围后重试，或直接切换普通对话执行",
+                )
+            except Exception:
+                failed_task = self.task_store.get_task(rec.task_id, user_id=user_id)
+            return TeamExecutionResult(
+                status="error",
+                response_text=f"协作任务执行超过 {timeout_seconds} 秒未完成，已自动停止，避免页面一直卡住。请重试或简化问题。",
+                task=failed_task,
+                framework_run_id=framework_run_id,
+                team_mode=effective_mode,
+                member_runs=[m.to_summary_dict() for m in failed_task.member_runs],
+                evidence_catalog=dict(failed_task.evidence_catalog),
+                concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
+                stop_reason=f"协作执行超时（{timeout_seconds}s）",
+            )
         except Exception as exc:
             logger.exception("TeamCollaborationRunner 执行失败: task_id=%s", rec.task_id)
             try:
@@ -2119,6 +2169,7 @@ class TeamCollaborationRunner:
                 session_id=session_id,
                 tool_observer=self.tool_observer,
             )
+            telemetry_enabled = bool(self.settings.agno_telemetry) if self.settings is not None else False
             member_agent = Agent(
                 id=spec.member_instance_id,
                 name=spec.display_name,
@@ -2131,6 +2182,7 @@ class TeamCollaborationRunner:
                 update_memory_on_run=False,
                 enable_agentic_memory=False,
                 markdown=False,
+                telemetry=telemetry_enabled,
             )
             members.append(member_agent)
 
@@ -2167,6 +2219,7 @@ class TeamCollaborationRunner:
             store_member_responses=True,
             stream_member_events=True,
             markdown=True,
+            telemetry=bool(self.settings.agno_telemetry) if self.settings is not None else False,
         )
 
         # 构建仅含受控别名与职责的主提示（绝不把全部附件正文或跨成员私密内容塞进 Team 提示）

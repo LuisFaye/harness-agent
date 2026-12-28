@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 interface AgentSessionActionsProps {
   sessionId: string;
   title: string;
-  hasMessages: boolean;
   isFavorite: boolean;
   messages: ConversationMessage[];
   onToggleFavorite: () => boolean;
@@ -26,7 +25,6 @@ type NoticeTone = "success" | "error";
 export function AgentSessionActions({
   sessionId,
   title,
-  hasMessages,
   isFavorite,
   messages,
   onToggleFavorite,
@@ -105,9 +103,9 @@ export function AgentSessionActions({
     <div className="relative shrink-0">
       <div className="flex items-center gap-1">
         <Button
+          title={isFavorite ? "取消本地收藏" : "添加到本地收藏"}
           aria-label={isFavorite ? "取消本地收藏" : "添加到本地收藏"}
           className={cn(isFavorite ? "bg-primary-soft text-primary" : "text-muted-foreground")}
-          disabled={!hasMessages}
           onClick={toggleFavorite}
           size="icon-sm"
           variant="ghost"
@@ -123,7 +121,6 @@ export function AgentSessionActions({
               <Button
                 aria-label="分享会话给成员"
                 className="text-muted-foreground"
-                disabled={!hasMessages}
                 size="icon-sm"
                 title="分享会话给成员"
                 variant="ghost"
@@ -161,7 +158,6 @@ export function AgentSessionActions({
         <Button
           aria-label="导出会话 Markdown"
           className="text-muted-foreground"
-          disabled={!hasMessages}
           onClick={exportSessionMarkdown}
           size="icon-sm"
           title="导出会话 Markdown"

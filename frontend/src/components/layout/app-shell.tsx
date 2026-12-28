@@ -1,9 +1,10 @@
-import { History, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UserRound } from "lucide-react";
+import { History, LogOut, Menu, PanelLeftClose, PanelLeftOpen, SquarePen, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { AgentMark } from "@/components/layout/agent-mark";
 import { AppNavigation } from "@/components/layout/app-navigation";
+import { AppearancePopover } from "@/components/layout/appearance-popover";
 import { SidebarSessionSlotsProvider } from "@/components/layout/sidebar-session-slot";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ import { createSessionId } from "@/features/agent/session-id";
 import { useAuth } from "@/features/auth/auth-provider";
 import { cn } from "@/lib/utils";
 
-const SIDEBAR_WIDTH_CLASS = "w-[236px]";
+const SIDEBAR_WIDTH_CLASS = "w-[248px]";
 
 export function AppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -77,26 +78,27 @@ export function AppShell() {
         collapsed: collapsedSessionSlot,
       }}
     >
-      <div className="app-frame flex h-dvh min-h-0 flex-col overflow-hidden bg-transparent lg:p-3">
+      <div className="app-frame flex h-dvh min-h-0 flex-col overflow-hidden bg-sidebar">
         <a className="skip-link" href="#workspace-main">跳到主要内容</a>
 
         <header className={cn("z-30 flex shrink-0 items-center lg:hidden", isAgentRoute
           ? "absolute left-2 top-2"
-          : "liquid-glass mx-2 mt-2 h-12 justify-between rounded-2xl px-3.5")}>
+          : "border-b border-border bg-card h-12 justify-between px-3")}>
           <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
             <DialogTrigger
               render={
                 <Button
                   aria-label="打开工作台导航"
+                  className="size-8.5"
                   size="icon-sm"
                   variant="ghost"
                 />
               }
             >
-              <Menu aria-hidden="true" />
+              <Menu aria-hidden="true" className="size-4.5" />
             </DialogTrigger>
             <DialogContent
-              className="liquid-glass top-2 left-2 flex h-[calc(100dvh-16px)] max-h-[calc(100dvh-16px)] max-w-[18.5rem] translate-x-0 translate-y-0 flex-col content-start rounded-[22px] p-0 sm:max-w-[18.5rem]"
+              className="top-2 left-2 flex h-[calc(100dvh-16px)] max-h-[calc(100dvh-16px)] max-w-[17.5rem] translate-x-0 translate-y-0 flex-col content-start gap-0 rounded-2xl border border-border bg-sidebar p-0 shadow-2xl sm:max-w-[17.5rem]"
             >
               <DialogHeader className="sr-only">
                 <DialogTitle>工作台导航</DialogTitle>
@@ -105,49 +107,51 @@ export function AppShell() {
               <Brand />
               <NewConversationButton onNavigate={() => setMobileNavigationOpen(false)} />
               <AppNavigation onNavigate={() => setMobileNavigationOpen(false)} />
-              <div className="min-h-0 flex-1 overflow-hidden" ref={setMobileSessionSlot} />
+              <div className="min-h-32 flex-1 overflow-hidden" ref={setMobileSessionSlot} />
               <ShellStatus />
             </DialogContent>
           </Dialog>
           {!isAgentRoute ? <>
             <div className="flex items-center gap-2">
-              <AgentMark className="size-7" />
-              <span className="text-[13.5px] font-semibold tracking-tight">Harness <span className="font-normal text-muted-foreground">Agent</span></span>
+              <AgentMark className="size-6" />
+              <span className="text-[13.5px] font-semibold tracking-tight">Harness Agent</span>
             </div>
             <ThemeToggle />
           </> : null}
         </header>
 
-        <div className="liquid-glass-window flex min-h-0 flex-1 overflow-hidden lg:rounded-[24px]">
+        <div className="liquid-glass-window flex min-h-0 flex-1 overflow-hidden">
           <aside className={cn(
-            "hidden shrink-0 flex-col overflow-hidden bg-transparent transition-[width] duration-200 ease-out lg:flex",
-            sidebarCollapsed ? "shell-sidebar-collapsed w-[68px]" : SIDEBAR_WIDTH_CLASS,
+            "hidden shrink-0 flex-col overflow-x-hidden overflow-y-auto bg-sidebar transition-[width] duration-200 ease-out lg:flex",
+            sidebarCollapsed ? "shell-sidebar-collapsed w-[60px]" : SIDEBAR_WIDTH_CLASS,
           )}
           >
             <div className="relative shrink-0">
               {!sidebarCollapsed ? (
                 <Brand />
               ) : (
-                <div className="flex flex-col items-center gap-1 pt-3 pb-1">
-                  <AgentMark className="size-8 rounded-[9px]" />
+                <div className="flex flex-col items-center pt-3 pb-1">
+                  <AgentMark className="size-7 rounded-[7px]" />
                 </div>
               )}
               <Button
                 aria-label={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
                 aria-expanded={!sidebarCollapsed}
                 title={sidebarCollapsed ? "展开侧栏 (⌘B)" : "收起侧栏 (⌘B)"}
-                className={sidebarCollapsed ? "mx-auto my-1.5 flex text-muted-foreground hover:text-foreground" : "absolute top-3 right-2.5 text-muted-foreground hover:text-foreground"}
+                className={sidebarCollapsed
+                  ? "mx-auto my-1.5 flex text-muted-foreground hover:text-foreground"
+                  : "absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"}
                 onClick={() => setSidebarCollapsed((value) => !value)}
                 size="icon-sm"
                 variant="ghost"
               >
-                {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+                {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
               </Button>
             </div>
             <NewConversationButton onNavigate={() => setMobileNavigationOpen(false)} />
             <AppNavigation />
             {sidebarCollapsed && isAgentRoute ? (
-              <div className="mt-1 flex justify-center px-2.5">
+              <div className="mt-1 flex justify-center px-2">
                 <Popover open={collapsedSessionsOpen} onOpenChange={setCollapsedSessionsOpen}>
                   <PopoverTrigger
                     render={
@@ -165,20 +169,20 @@ export function AppShell() {
                     align="start"
                     className="shell-more-popover flex h-[min(460px,calc(100dvh-6rem))] w-68 flex-col overflow-hidden p-1.5"
                     side="right"
-                    sideOffset={10}
+                    sideOffset={8}
                   >
                     <div className="min-h-0 flex-1 overflow-hidden" ref={setCollapsedSessionSlot} />
                   </PopoverContent>
                 </Popover>
               </div>
             ) : null}
-            <div className="min-h-0 flex-1 overflow-hidden" ref={setDesktopSessionSlot} />
+            <div className={cn("flex-1 overflow-hidden", isAgentRoute && !sidebarCollapsed && "min-h-32")} ref={setDesktopSessionSlot} />
             <ShellStatus />
           </aside>
 
           <main
             className={cn(
-              "workspace-stage min-h-0 min-w-0 flex-1 bg-white/92 dark:bg-[#0d121c]/92 lg:my-2 lg:mr-2 lg:rounded-[18px] lg:border lg:border-border/80",
+              "workspace-stage min-h-0 min-w-0 flex-1 bg-card lg:my-1.5 lg:mr-1.5 lg:rounded-xl lg:border lg:border-border",
               isWorkspaceRoute
                 ? "flex flex-col overflow-hidden"
                 : "management-workspace overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 lg:px-8 lg:py-7",
@@ -200,7 +204,7 @@ function Brand() {
       <AgentMark />
       <div className="min-w-0">
         <strong className="block truncate text-[14.5px] font-semibold tracking-[-0.02em] text-foreground">
-          Harness <span className="font-normal text-muted-foreground">Agent</span>
+          Harness Agent
         </strong>
       </div>
     </div>
@@ -210,18 +214,18 @@ function Brand() {
 function NewConversationButton({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate();
   return (
-    <div className="shrink-0 px-2.5 pb-1.5">
+    <div className="shrink-0 px-2.5 pb-2">
       <Button
         aria-label="新建对话"
-        title="新建对话"
-        className="shell-new-conversation w-full gap-1.5 px-3"
+        title="新建任务"
+        className="shell-new-conversation w-full justify-start gap-2 px-2.5"
         onClick={() => {
           navigate(`/agent/${encodeURIComponent(createSessionId())}`);
           onNavigate?.();
         }}
         variant="ghost"
       >
-        <Plus aria-hidden="true" className="size-4 stroke-[2.1]" />
+        <SquarePen aria-hidden="true" className="size-3.5" />
         <span>新建任务</span>
       </Button>
     </div>
@@ -236,16 +240,17 @@ function ShellStatus() {
       <span className="flex min-w-0 items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="grid size-7.5 shrink-0 place-items-center rounded-full border border-primary/20 bg-gradient-to-br from-primary/15 to-sky-400/10 text-[11.5px] font-semibold text-primary shadow-2xs"
+          className="grid size-7.5 shrink-0 place-items-center rounded-full border border-border bg-card text-[11px] font-semibold text-foreground shadow-2xs"
         >
           {initial || <UserRound className="size-3.5" strokeWidth={1.8} />}
         </span>
         <span className="min-w-0 text-xs text-sidebar-foreground">
-          <strong className="block truncate text-[12px] font-semibold leading-tight text-foreground">{user?.display_name || "用户"}</strong>
-          <span className="block truncate text-[10.5px] text-muted-foreground">{user?.email}</span>
+          <strong className="block truncate text-[12.5px] font-medium leading-tight text-foreground">{user?.display_name || "用户"}</strong>
+          <span className="block truncate text-[11px] text-muted-foreground">{user?.email}</span>
         </span>
       </span>
       <span className="flex items-center gap-0.5 text-muted-foreground">
+        <AppearancePopover />
         <ThemeToggle />
         <Button aria-label="退出登录" title="退出登录" onClick={() => void logout()} size="icon-sm" variant="ghost">
           <LogOut aria-hidden="true" className="size-3.5" />

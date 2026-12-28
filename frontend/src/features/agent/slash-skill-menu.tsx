@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
 } from "react";
@@ -179,6 +180,7 @@ export function useSlashSkillMenu({
     handleKeyDown,
     highlightedIndex: safeHighlight,
     insertSkill,
+    reopen: () => setDismissedSignature(null),
     isLoading: skillsQuery.isLoading,
     isOpen: slashMatch !== null && !isDismissed,
     items,
@@ -193,10 +195,24 @@ export function SlashSkillMenu({
   onHighlight,
   onSelect,
 }: SlashSkillMenuProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const option = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !option) return;
+    if (option.offsetTop < list.scrollTop) {
+      list.scrollTop = option.offsetTop;
+    } else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
+  }, [highlightedIndex, items]);
+
   return (
     <div
+      id="composer-skills"
+      ref={listRef}
       aria-label="可选技能"
-      className="liquid-glass absolute inset-x-0 bottom-full z-20 mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
+      className="liquid-glass absolute inset-x-0 bottom-full z-20 mb-2 max-h-52 overflow-y-auto rounded-xl p-1.5"
       role="listbox"
     >
       {isLoading ? (
@@ -210,11 +226,12 @@ export function SlashSkillMenu({
       ) : null}
       {!isLoading ? items.map((item, index) => (
         <button
+          id={`composer-skill-${index}`}
           aria-selected={index === highlightedIndex}
           className={cn(
-            "flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors",
+            "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            index === highlightedIndex ? "bg-primary-soft text-accent-foreground" : "hover:bg-muted/75",
+            index === highlightedIndex ? "bg-muted text-foreground" : "hover:bg-muted/60",
           )}
           key={item.name}
           onClick={() => onSelect(item.insertText)}
@@ -229,7 +246,7 @@ export function SlashSkillMenu({
               <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{item.description}</span>
             ) : null}
           </span>
-          <span className="shrink-0 truncate rounded-md border border-primary/15 bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-primary shadow-2xs">
+          <span className="shrink-0 truncate rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
             {item.label}
           </span>
         </button>

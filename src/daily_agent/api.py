@@ -396,8 +396,12 @@ def create_app(
     if isinstance(ask_service, AskService):
         ask_service.runtime = (resolved_project_store, attachment_service, governance_manager, app_context.settings)
 
-    def chat_options(project_id):
-        return {"project_id": project_id} if isinstance(ask_service, AskService) else {}
+    def chat_options(project_id, permission_mode="ask"):
+        return (
+            {"project_id": project_id, "permission_mode": permission_mode}
+            if isinstance(ask_service, AskService)
+            else {}
+        )
 
     def vision_available():
         return any(m.supports_vision for m in model_pool(app_context.settings, load_config_file().get("model", {})).models)
@@ -704,7 +708,7 @@ def create_app(
                     )
                     return serialized_result
                 result = ask_service.run(
-                    **chat_options(request.project_id),
+                    **chat_options(request.project_id, request.permission_mode),
                     query=request.query,
                     user_id=request.user_id,
                     session_id=request.session_id,
@@ -936,7 +940,7 @@ def create_app(
                     # 客户端回显去重在 AskService 里完成（那里才有原生历史）。
                     extra_context = attachment_context
                     result = ask_service.run(
-                        **chat_options(request.project_id),
+                        **chat_options(request.project_id, request.permission_mode),
                         query=request.query,
                         user_id=request.user_id,
                         session_id=request.session_id,

@@ -1,3 +1,5 @@
+import { Layers } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -91,18 +93,20 @@ export function ContextUsageDialog({
         render={
           <Button
             aria-label={triggerAriaLabel}
-            className="h-7 gap-1.5 rounded-lg px-2 text-[11px] font-medium text-muted-foreground/80 transition-all hover:bg-muted/70 hover:text-foreground"
+            className="composer-context h-8 gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             title={triggerAriaLabel}
             variant="ghost"
           >
-            <ContextRing percent={percent} />
-            <span className="tabular-nums text-xs">{triggerLabel}</span>
+            {percent === null
+              ? <Layers aria-hidden="true" className="size-3.5" />
+              : <ContextRing percent={percent} />}
+            <span className="tabular-nums">{triggerLabel}</span>
           </Button>
         }
       />
       <PopoverContent
         align="start"
-        className="liquid-glass w-72 rounded-2xl p-3.5"
+        className="liquid-glass w-72 rounded-xl p-3.5"
         side="top"
         sideOffset={8}
       >
@@ -123,7 +127,7 @@ export function ContextUsageDialog({
             </span>
           </div>
 
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
             {descriptionText}
           </p>
 
@@ -133,14 +137,14 @@ export function ContextUsageDialog({
               aria-valuemax={100}
               aria-valuemin={0}
               aria-valuenow={percent ? Math.min(100, Math.round(percent)) : 0}
-              className="h-1.5 overflow-hidden rounded-full bg-muted/60"
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
               role="progressbar"
             >
               <div
                 className={cn(
                   "h-full rounded-full transition-all duration-300",
                   percent === null || percent < 75
-                    ? "bg-primary"
+                    ? "bg-foreground"
                     : percent < 90
                       ? "bg-amber-500"
                       : "bg-rose-500",
@@ -160,10 +164,10 @@ export function ContextUsageDialog({
           </div>
 
           {compression?.summary_present ? (
-            <div className="space-y-1.5 rounded-xl border border-sky-400/20 bg-sky-50/60 p-2.5 text-[10.5px] dark:border-sky-400/15 dark:bg-sky-950/30">
-              <div className="flex items-center justify-between text-sky-900 dark:text-sky-200">
+            <div className="space-y-1.5 rounded-lg border border-border bg-muted/40 p-2.5 text-[10.5px]">
+              <div className="flex items-center justify-between text-foreground">
                 <span className="font-medium">已启用结构化摘要</span>
-                <span className="font-mono text-[10px] opacity-80">
+                <span className="font-mono text-[10px] text-muted-foreground">
                   已压缩 {compression.summarized_message_count ?? 0} 条
                 </span>
               </div>
@@ -177,7 +181,7 @@ export function ContextUsageDialog({
                   <span className="text-[10px] text-muted-foreground">来源：</span>
                   {sourceIds.map((id) => (
                     <span
-                      className="rounded-md bg-white/80 px-1.5 py-0.5 font-mono text-[9.5px] text-primary shadow-2xs dark:bg-slate-800/80"
+                      className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[9.5px] text-foreground"
                       key={id}
                     >
                       #{id}
@@ -201,14 +205,14 @@ function ContextRing({ percent }: { percent: number | null }) {
   const toneClass = percent === null
     ? "stroke-border"
     : percent < 75
-      ? "stroke-primary"
+      ? "stroke-foreground"
       : percent < 90
         ? "stroke-warning"
         : "stroke-destructive";
   return (
     <svg
       aria-hidden="true"
-      className="size-4 shrink-0 [&>circle]:fill-none"
+      className="size-3.5 shrink-0 [&>circle]:fill-none"
       viewBox="0 0 20 20"
     >
       <circle
@@ -216,7 +220,7 @@ function ContextRing({ percent }: { percent: number | null }) {
         cx="10"
         cy="10"
         r={radius}
-        strokeWidth="2"
+        strokeWidth="2.2"
       />
       <circle
         className={cn(
@@ -229,7 +233,7 @@ function ContextRing({ percent }: { percent: number | null }) {
         strokeDasharray={circumference}
         strokeDashoffset={strokeDashoffset}
         strokeLinecap="round"
-        strokeWidth="2"
+        strokeWidth="2.2"
         transform="rotate(-90 10 10)"
       />
     </svg>

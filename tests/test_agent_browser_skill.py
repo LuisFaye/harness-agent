@@ -59,6 +59,37 @@ def test_agent_browser_handler_rejects_chat_without_gateway_key(monkeypatch):
     assert "单步动作" in result.response_text
 
 
+def test_agent_browser_handler_retries_once_on_daemon_startup_race(monkeypatch):
+    calls = []
+
+    monkeypatch.setattr(agent_browser.shutil, "which", lambda name: "/usr/local/bin/agent-browser")
+    monkeypatch.setattr(agent_browser, "DAEMON_RETRY_MAX_WAIT_SECONDS", 0.0)
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(
+                command,
+                1,
+                stdout="",
+                stderr="✗ Daemon failed to start (socket: /tmp/nonexistent-agent-browser.sock)",
+            )
+        return subprocess.CompletedProcess(command, 0, stdout="opened after retry", stderr="")
+
+    monkeypatch.setattr(agent_browser.subprocess, "run", fake_run)
+
+    result = agent_browser.run(
+        context=_context(
+            inputs={"action": "open", "url": "https://www.figma.com/"},
+            query="打开 Figma",
+        )
+    )
+
+    assert result.status == SKILL_STATUS_SUCCESS
+    assert len(calls) == 2
+    assert "opened after retry" in result.response_text
+
+
 def _context(inputs=None, query=""):
     return SkillExecutionContext(
         query=query,

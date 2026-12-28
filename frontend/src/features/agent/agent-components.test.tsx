@@ -98,7 +98,7 @@ describe("Agent 核心聊天组件", () => {
         sessionId="session-test"
       />,
     );
-    const textarea = screen.getByLabelText("发送给 SB Agent");
+    const textarea = screen.getByLabelText("发送给 Harness Agent");
     fireEvent.change(textarea, { target: { value: "中文任务" } });
     fireEvent.compositionStart(textarea);
     fireEvent.keyDown(textarea, { key: "Enter", keyCode: 229, isComposing: true });
@@ -108,6 +108,30 @@ describe("Agent 核心聊天组件", () => {
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).toHaveBeenCalledWith("中文任务");
+  });
+
+  it("Escape 仅关闭技能菜单，点击技能按钮可以重新打开且不重复插入斜杠", async () => {
+    renderComposer(
+      <AgentComposer
+        isRunning={false}
+        isUploading={false}
+        onRemoveAttachment={vi.fn()}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        onUpload={vi.fn()}
+        pendingAttachments={[]}
+        sessionId="skill-menu"
+      />,
+    );
+    const textarea = screen.getByLabelText("发送给 Harness Agent");
+    fireEvent.change(textarea, { target: { value: "保留这段话 /" } });
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(textarea).toHaveValue("保留这段话 /");
+    fireEvent.click(screen.getByRole("button", { name: "插入斜杠技能" }));
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    expect(textarea).toHaveValue("保留这段话 /");
   });
 
   it("高风险确认提供明确且可禁用的确认和取消动作", () => {
@@ -500,5 +524,33 @@ describe("Agent 核心聊天组件", () => {
       expect(screen.getByText("正在重新生成最新川西攻略…")).toBeInTheDocument();
     });
     expect(screen.queryByText("10月底川西彩林正盛，适宜出行。")).not.toBeInTheDocument();
+  });
+
+  it("Composer 底部权限按钮支持在默认确认、工作区自动和完全自动之间切换", () => {
+    const onPermissionModeChange = vi.fn();
+    renderComposer(
+      <AgentComposer
+        isRunning={false}
+        isUploading={false}
+        onPermissionModeChange={onPermissionModeChange}
+        onRemoveAttachment={vi.fn()}
+        onSend={vi.fn(async () => undefined)}
+        onStop={vi.fn(async () => undefined)}
+        onUpload={vi.fn(async () => undefined)}
+        pendingAttachments={[]}
+        permissionMode="ask"
+        sessionId="session-permission-test"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "执行权限模式：默认确认" });
+    expect(trigger).toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole("radiogroup", { name: "工具执行权限模式" })).toBeInTheDocument();
+
+    const fullAccessOption = screen.getByRole("radio", { name: /完全自动/ });
+    fireEvent.click(fullAccessOption);
+    expect(onPermissionModeChange).toHaveBeenCalledWith("full_access");
   });
 });

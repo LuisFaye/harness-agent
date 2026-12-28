@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
+  MessageSquareText,
   PanelRightClose,
   PanelRightOpen,
+  RotateCcw,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { SidebarSessionPortals } from "@/components/layout/sidebar-session-slot";
@@ -15,7 +18,7 @@ import { getRuntimeCapabilities } from "@/lib/api/runtime";
 import type { Artifact } from "@/lib/api/schemas";
 import { cn } from "@/lib/utils";
 
-import { AgentComposer } from "./agent-composer";
+import { AgentComposer, type AgentComposerHandle } from "./agent-composer";
 import { AgentSessionActions } from "./agent-session-actions";
 import { ConversationWelcome } from "./conversation-welcome";
 import { MemberDetailDrawer } from "./member-detail-drawer";
@@ -37,7 +40,7 @@ export function AgentPage() {
   const navigate = useNavigate();
   const generatedSessionId = useMemo(createSessionId, []);
   const sessionId = routeSessionId || generatedSessionId;
-  const [suggestedPrompt, setSuggestedPrompt] = useState<{ text: string; revision: number } | null>(null);
+  const composerRef = useRef<AgentComposerHandle>(null);
   const [sessionKeyword, setSessionKeyword] = useState("");
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedMemberRunId, setSelectedMemberRunId] = useState<string | null>(null);
@@ -77,6 +80,24 @@ export function AgentPage() {
   const canResumeTask = allowedActions
     ? allowedActions.includes("resume")
     : Boolean(monthly && tracked && (tracked.can_resume || ["paused", "queued"].includes(tracked.status)));
+  const needsTaskAttention = Boolean(
+    tracked && ["waiting_confirmation", "waiting_input", "paused", "failed", "needs_verification"].includes(tracked.status),
+  );
+  const resumeTaskDisabled = Boolean(
+    workspace.isRunning
+    || workspace.isUploading
+    || sessionTask.pendingAction
+    || (monthly ? (uploaded.length ? replacement.length !== 2 : bound.length !== 2) : false)
+    || workspace.pendingAttachments.some((x) => Boolean(x.error)),
+  );
+  const resumeTaskLabel = monthly && uploaded.length === 1 && bound.length === 2
+    ? "替换 B 期并继续"
+    : uploaded.length
+      ? "使用新附件继续"
+      : "继续执行任务";
+  const resumeTaskHint = monthly
+    ? "在输入框按 A、B 顺序上传两份表格。已绑定时只上传一份会替换 B 期。"
+    : "已完成分支证据已保留，将继续剩余或已变更步骤。";
   const activeSession = workspace.sessions.find((item) => item.session_id === sessionId);
   const isEmptyWelcome = !workspace.messagesLoading
     && !workspace.detailError
@@ -118,13 +139,15 @@ export function AgentPage() {
   const composerElement = (
     <AgentComposer
       variant={isEmptyWelcome ? "welcome" : "dock"}
-      suggestedPrompt={suggestedPrompt}
+      ref={composerRef}
       contextObservation={workspace.contextObservation}
       isRunning={workspace.isRunning}
       isUploading={workspace.isUploading}
       isStopping={workspace.isStopping}
       uploadNotice={workspace.uploadNotice}
       waitingConfirmation={workspace.projection?.status === "waiting_confirmation"}
+      permissionMode={workspace.permissionMode}
+      onPermissionModeChange={workspace.setPermissionMode}
       onConfirm={() => void workspace.confirmRun()}
       onCancelConfirmation={() => void workspace.cancelConfirmation()}
       onRetryAttachment={workspace.retryAttachment}
@@ -163,6 +186,7 @@ export function AgentPage() {
             onKeywordChange={setSessionKeyword}
             onLoadMore={() => void workspace.loadNextSessionsPage()}
             onSelect={selectSession}
+            onToggleFavorite={(targetId) => void toggleFavoriteSession(targetId)}
             runningSessionIds={workspace.activeSessionIds}
             sessions={workspace.sessions}
             timeFilter={workspace.timeFilter}
@@ -181,8 +205,9 @@ export function AgentPage() {
       <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent">
         <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-transparent">
           <header className="conversation-header sticky top-0 z-20 flex min-h-13 shrink-0 items-center gap-2.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <h1 className="truncate text-sm font-semibold tracking-tight text-foreground" id="agent-page-title">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <MessageSquareText aria-hidden="true" className="hidden size-4 shrink-0 text-muted-foreground lg:block" />
+              <h1 className="truncate text-[14.5px] font-semibold tracking-tight text-foreground" id="agent-page-title">
                 {sessionTitle}
               </h1>
               {capabilities && capabilities.status !== "collaboration_ready" ? (
@@ -191,7 +216,7 @@ export function AgentPage() {
                     "hidden shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium sm:inline-flex",
                     capabilities.status === "legacy_backend"
                       ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                      : "border-border bg-muted/50 text-muted-foreground",
+                      : "border-border bg-muted text-muted-foreground",
                   )}
                   title={capabilities.status_message}
                 >
@@ -200,7 +225,7 @@ export function AgentPage() {
               ) : null}
               {workspace.isRunning ? (
                 <p
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground"
                   role="status"
                 >
                   <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-primary" />
@@ -209,21 +234,28 @@ export function AgentPage() {
               ) : null}
             </div>
             <div className="flex items-center gap-1">
-              <AgentSessionActions
-                hasMessages={workspace.messages.length > 0}
-                isFavorite={favoriteSessionIds.includes(sessionId)}
-                messages={workspace.messages}
-                onToggleFavorite={() => toggleFavoriteSession(sessionId)}
-                sessionId={sessionId}
-                title={sessionTitle}
-              />
+              {isEmptyWelcome && capabilities?.status === "collaboration_ready" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-[11.5px] text-muted-foreground" title={capabilities.status_message}>
+                  <span className="size-1.5 rounded-full bg-emerald-500" />
+                  多智能体协作可用
+                </span>
+              ) : null}
+              {workspace.messages.length > 0 ? (
+                <AgentSessionActions
+                  isFavorite={favoriteSessionIds.includes(sessionId)}
+                  messages={workspace.messages}
+                  onToggleFavorite={() => toggleFavoriteSession(sessionId)}
+                  sessionId={sessionId}
+                  title={sessionTitle}
+                />
+              ) : null}
               {!isEmptyWelcome && workspace.artifacts.length > 0 ? (
                 <Button
                   aria-expanded={inspectorOpen}
                   aria-label={inspectorOpen ? "收起产物栏" : "展开产物栏"}
                   className={cn(
-                    "inline-flex h-7.5 gap-1.5 rounded-xl px-2.5 text-xs",
-                    inspectorOpen && "border-primary/25 bg-primary-soft text-primary",
+                    "inline-flex h-7.5 gap-1.5 rounded-lg px-2.5 text-xs",
+                    inspectorOpen && "border-input bg-muted text-foreground",
                   )}
                   onClick={() => setInspectorOpen((value) => !value)}
                   size="sm"
@@ -232,7 +264,7 @@ export function AgentPage() {
                 >
                   {inspectorOpen ? <PanelRightClose aria-hidden="true" className="size-3.5" /> : <PanelRightOpen aria-hidden="true" className="size-3.5" />}
                   <span className="hidden sm:inline">产物</span>
-                  <span className="rounded-full bg-primary-soft px-1.5 py-0.2 font-mono text-[10.5px] font-semibold text-primary tabular-nums">
+                  <span className="rounded bg-muted px-1.5 py-0.2 font-mono text-[10.5px] font-semibold text-foreground tabular-nums">
                     {workspace.artifacts.length}
                   </span>
                 </Button>
@@ -241,39 +273,37 @@ export function AgentPage() {
           </header>
 
           {isEmptyWelcome ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+            <div className="welcome-canvas flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
               <ConversationWelcome
-                onSelect={(text) => setSuggestedPrompt({ text, revision: Date.now() })}
+                onSelect={(text) => composerRef.current?.insertSuggestion(text)}
               >
                 {composerElement}
               </ConversationWelcome>
             </div>
           ) : (
             <>
-              {sessionTask.loadError && <button type="button" onClick={() => void sessionTask.refresh()}>
-                任务加载失败，点击重试 · {sessionTask.loadError}
-              </button>}
+              {sessionTask.loadError ? (
+                <div className="mx-auto w-full max-w-(--conversation-width) shrink-0 px-4 pt-2.5 sm:px-6">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/25 bg-destructive/6 px-3 py-2 text-xs text-destructive" role="alert">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+                      <span className="truncate">任务加载失败 · {sessionTask.loadError}</span>
+                    </span>
+                    <Button onClick={() => void sessionTask.refresh()} size="xs" type="button" variant="outline">
+                      <RotateCcw aria-hidden="true" className="size-3" />
+                      重试
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               {sessionTask.activeTask ? (
-                <div className="mx-auto max-h-[42vh] w-full max-w-4xl shrink-0 overflow-y-auto px-4 pt-3 sm:px-6">
-                  {canPauseTask && tracked ? (
-                    <div className="pb-2">
-                      <Button size="sm" disabled={sessionTask.pendingAction || tracked.pause_requested}
-                        onClick={sessionTask.pauseTask}>{tracked.pause_requested ? "正在暂停" : "暂停并保留进度"}</Button>
-                    </div>
-                  ) : null}
-                  {canResumeTask && tracked ? (
-                    <div className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                      <Button size="sm" disabled={workspace.isRunning || workspace.isUploading || sessionTask.pendingAction ||
-                        (monthly ? (uploaded.length ? replacement.length !== 2 : bound.length !== 2) : false) ||
-                        workspace.pendingAttachments.some((x) => Boolean(x.error))}
-                        onClick={() => void workspace.resumeTask(tracked.task_id, tracked.project_id ?? null, monthly ? replacement : uploaded)}>
-                        {monthly && uploaded.length === 1 && bound.length === 2 ? "替换 B 期并继续" : uploaded.length ? "使用新附件继续" : "继续执行任务"}
-                      </Button>
-                      {monthly ? "在输入框按 A、B 顺序上传两份表格。已绑定时只上传一份会替换 B 期。" : "已完成分支证据已保留，将继续剩余或已变更步骤。"}
-                    </div>
-                  ) : null}
+                <div className="mx-auto w-full max-w-(--conversation-width) shrink-0 px-4 pt-2.5 sm:px-6">
                   <TaskPlanPanel
+                    key={sessionTask.activeTask.task_id}
                     actionError={sessionTask.actionError}
+                    canPauseTask={canPauseTask}
+                    canResumeTask={canResumeTask}
+                    defaultOpen={needsTaskAttention}
                     onAmend={sessionTask.amend}
                     onCancelMember={sessionTask.cancelMember}
                     onCancelQueued={sessionTask.cancelQueued}
@@ -282,10 +312,17 @@ export function AgentPage() {
                       setInspectorOpen(false);
                       setSelectedMemberRunId(memberRunId);
                     }}
+                    onPauseTask={sessionTask.pauseTask}
                     onQueue={sessionTask.queue}
+                    onResumeTask={tracked
+                      ? () => void workspace.resumeTask(tracked.task_id, tracked.project_id ?? null, monthly ? replacement : uploaded)
+                      : undefined}
                     onRetryStep={sessionTask.retryStep}
                     onStopTask={sessionTask.stopTask}
                     pendingAction={sessionTask.pendingAction}
+                    resumeDisabled={resumeTaskDisabled}
+                    resumeHint={resumeTaskHint}
+                    resumeLabel={resumeTaskLabel}
                     task={sessionTask.activeTask}
                   />
                 </div>
@@ -305,7 +342,7 @@ export function AgentPage() {
                 onDismissError={workspace.clearError}
                 onDatabaseConnect={workspace.connectDatabase}
                 onRegenerate={workspace.regenerateLastAnswer}
-                onSelectPrompt={(text) => setSuggestedPrompt({ text, revision: Date.now() })}
+                onSelectPrompt={(text) => composerRef.current?.insertSuggestion(text)}
                 onRetry={() => void workspace.retryLastQuery()}
                 projection={workspace.projection}
               />
@@ -350,14 +387,14 @@ function LiveInspectorDrawer({
       />
       <aside
         aria-label="会话产物"
-        className="fixed inset-y-0 right-0 z-40 flex h-full w-[min(92vw,340px)] shrink-0 flex-col border-l border-border/80 bg-popover/95 shadow-2xl backdrop-blur-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:w-[312px] lg:bg-sidebar/55 lg:shadow-none"
+        className="fixed inset-y-0 right-0 z-40 flex h-full w-[min(92vw,340px)] shrink-0 flex-col border-l border-border bg-card shadow-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:w-[308px] lg:bg-sidebar/40 lg:shadow-none"
       >
-        <div className="flex min-h-13 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-4">
+        <div className="flex min-h-13 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
           <div className="flex items-center gap-2">
             <strong className="text-[13px] font-semibold tracking-tight text-foreground">
               会话产物
             </strong>
-            <span className="rounded-full border border-border/70 bg-background/80 px-2 py-0.2 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
+            <span className="rounded-md border border-border bg-card px-1.5 py-0.2 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
               {artifacts.length}
             </span>
           </div>

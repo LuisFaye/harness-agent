@@ -1,27 +1,26 @@
 .conversation-workspace {
-  --conversation-width: 740px;
-  background: transparent;
+  --conversation-width: 780px;
 }
 
-.conversation-workspace > div:last-child {
-  background: transparent;
-}
-
-.conversation-workspace > div > header {
+.conversation-header {
   min-height: 52px;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.065);
-  padding-inline: clamp(16px, 2.5vw, 26px);
+  padding-inline: clamp(14px, 2.2vw, 24px);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  backdrop-filter: blur(12px);
 }
 
-.dark .conversation-workspace > div > header {
-  background: rgba(13, 17, 26, 0.74);
-  border-bottom-color: rgba(255, 255, 255, 0.07);
+.welcome-canvas {
+  background: var(--card);
+}
+
+.conversation-welcome {
+  flex: none;
+  padding-bottom: clamp(24px, 8dvh, 96px);
 }
 
 .conversation-composer {
+  container-type: inline-size;
   width: 100%;
   max-width: var(--conversation-width);
   margin-inline: auto;
@@ -31,47 +30,39 @@
 
 .conversation-composer form {
   position: relative;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(251, 253, 255, 0.94) 100%);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  border-radius: 20px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow:
-    0 14px 36px -14px rgba(15, 23, 42, 0.1),
-    0 2px 8px -2px rgba(15, 23, 42, 0.045),
-    inset 0 1px 0 rgba(255, 255, 255, 1);
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  background: var(--card);
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 180ms var(--ease-spring),
+    box-shadow 180ms var(--ease-spring),
+    background-color 180ms ease;
 }
 
 .conversation-composer form:focus-within {
-  border-color: rgba(29, 140, 248, 0.42);
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
   box-shadow:
-    0 16px 40px -14px rgba(15, 23, 42, 0.12),
-    0 4px 12px -4px rgba(29, 140, 248, 0.12),
-    0 0 0 3px rgba(29, 140, 248, 0.09),
-    inset 0 1px 0 rgba(255, 255, 255, 1);
+    0 6px 24px -8px rgba(0, 0, 0, 0.09),
+    0 0 0 3px color-mix(in srgb, var(--primary) 13%, transparent);
 }
 
 .dark .conversation-composer form {
-  background: linear-gradient(180deg, rgba(22, 28, 42, 0.92) 0%, rgba(16, 21, 32, 0.88) 100%);
-  border-color: rgba(255, 255, 255, 0.11);
-  box-shadow:
-    0 18px 42px -12px rgba(0, 0, 0, 0.56),
-    0 3px 10px -3px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: #1e1e1e;
+  border-color: #2c2c2c;
+  box-shadow: 0 4px 18px -6px rgba(0, 0, 0, 0.55);
 }
 
 .dark .conversation-composer form:focus-within {
-  border-color: rgba(59, 158, 255, 0.48);
+  border-color: color-mix(in srgb, var(--primary) 55%, #404040);
   box-shadow:
-    0 20px 46px -12px rgba(0, 0, 0, 0.65),
-    0 0 0 3px rgba(59, 158, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 8px 28px -8px rgba(0, 0, 0, 0.72),
+    0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
 .conversation-composer textarea {
-  min-height: 38px;
-  font-size: 13.75px;
+  min-height: 36px;
+  font-size: 14.5px;
   line-height: 1.58;
 }
 
@@ -88,84 +79,104 @@
   max-width: min(100%, 220px);
 }
 
-/* 欢迎页灵感卡片：克制的白瓷玻璃与细腻微浮反馈 */
+.conversation-composer.is-welcome { padding-bottom: 0; }
+.conversation-composer.is-welcome textarea { min-height: 58px; font-size: 15px; }
+
+.composer-context { margin-inline: 0; }
+.composer-footer { flex-wrap: wrap; }
+.composer-footer > div:last-child { margin-left: auto; }
+.composer-footer > div:first-child { flex: 0 1 auto; }
+
+.conversation-composer [role="listbox"] {
+  background: var(--popover);
+}
+
+@media (max-height: 660px) {
+  .conversation-welcome { padding-block: 12px; }
+  .conversation-welcome h2 { margin-bottom: 12px; }
+  .conversation-welcome .welcome-card { padding: 10px 12px; }
+  .conversation-welcome .conversation-composer.is-welcome textarea { min-height: 44px; }
+  .is-welcome [role="listbox"] {
+    inset-block: 100% auto;
+    margin-block: 8px 0;
+    max-height: min(190px, 35dvh);
+  }
+}
+
 .welcome-card {
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 254, 0.78) 100%);
-  box-shadow:
-    0 2px 8px -3px rgba(15, 23, 42, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-2xs);
+  transition:
+    transform 180ms var(--ease-spring),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 180ms var(--ease-spring);
 }
 
-.welcome-card:hover {
-  transform: translateY(-1.5px);
-  border-color: rgba(29, 140, 248, 0.3);
-  background: rgba(255, 255, 255, 0.98);
-  box-shadow:
-    0 12px 26px -12px rgba(15, 23, 42, 0.1),
-    0 2px 8px -2px rgba(29, 140, 248, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 1);
+.welcome-card:is(:hover, :focus-visible) {
+  transform: translateY(-2px);
+  border-color: var(--input);
+  background: var(--surface-subtle);
+  box-shadow: var(--shadow-card);
 }
 
-.dark .welcome-card {
-  border-color: rgba(255, 255, 255, 0.085);
-  background: linear-gradient(180deg, rgba(24, 31, 46, 0.74) 0%, rgba(17, 23, 35, 0.66) 100%);
-  box-shadow:
-    0 4px 14px -4px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+.welcome-card:active {
+  transform: translateY(0) scale(0.99);
 }
 
-.dark .welcome-card:hover {
-  border-color: rgba(59, 158, 255, 0.36);
-  background: linear-gradient(180deg, rgba(29, 38, 56, 0.88) 0%, rgba(20, 27, 41, 0.8) 100%);
-  box-shadow:
-    0 14px 30px -10px rgba(0, 0, 0, 0.52),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+@container (max-width: 620px) {
+  .composer-shortcuts, .composer-context span { display: none; }
+  .composer-context { padding-inline: 6px; }
+  .conversation-composer textarea { font-size: 15.5px; }
+}
+
+@container (max-width: 310px) {
+  .composer-footer > div:first-child button { padding-inline: 4px; }
+  .composer-footer > div:first-child button:first-of-type { width: 30px; }
+}
+
+@media (max-width: 639px) {
+  .conversation-welcome { padding-block: 12px; }
+  .welcome-card { padding: 12px; }
+  .conversation-composer.is-welcome textarea { min-height: 54px; }
+  .composer-footer { gap: 6px; }
+  .composer-footer > div:first-child { gap: 2px; }
 }
 
 .conversation-message .markdown-content {
-  font-size: 14px;
-  line-height: 1.72;
+  font-size: 14.5px;
+  line-height: 1.74;
   letter-spacing: -0.004em;
 }
 
 .conversation-message .markdown-content h2 {
   margin-top: 1.25rem;
-  letter-spacing: -0.018em;
+  letter-spacing: -0.02em;
 }
 
 .conversation-message .markdown-content blockquote {
-  border-left-color: rgba(29, 140, 248, 0.45);
-  border-radius: 0 10px 10px 0;
-  background: rgba(241, 245, 249, 0.65);
-  padding: 7px 14px;
+  border-left-color: var(--input);
+  border-radius: 0 8px 8px 0;
+  background: var(--muted);
+  padding: 6px 12px;
 }
 
-.dark .conversation-message .markdown-content blockquote {
-  background: rgba(30, 41, 59, 0.48);
-}
-
+/* 用户消息气泡：BoardUI 纯中性灰/深碳气泡 */
 .conversation-message.is-user > div:first-child {
-  border-radius: 18px 18px 6px 18px;
-  border: 1px solid rgba(15, 23, 42, 0.075);
-  background: linear-gradient(180deg, rgba(242, 246, 252, 0.95) 0%, rgba(235, 241, 250, 0.88) 100%);
-  box-shadow:
-    0 2px 6px -2px rgba(15, 23, 42, 0.045),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  padding: 9px 15px;
-  font-size: 13.75px;
+  border-radius: 16px 16px 4px 16px;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  box-shadow: none;
+  padding: 9px 14px;
+  font-size: 14.5px;
   line-height: 1.62;
-  color: #0f172a;
+  color: var(--foreground);
 }
 
-.dark .conversation-message.is-user > div:first-child {
-  border-color: rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, rgba(32, 42, 61, 0.9) 0%, rgba(25, 33, 49, 0.84) 100%);
-  box-shadow:
-    0 4px 12px -4px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  color: #f1f5f9;
+/* 顶部思考条进入微动效 */
+.composer-thinking-bar {
+  animation: ui-fade-up 200ms var(--ease-spring) both;
 }
 
 .conversation-actions {
@@ -185,44 +196,34 @@
   align-items: center;
   gap: 6px;
   border-radius: 99px;
-  border: 1px solid rgba(29, 140, 248, 0.24);
-  background: rgba(29, 140, 248, 0.08);
+  border: 1px solid var(--border);
+  background: var(--muted);
   padding: 2px 9px;
-  color: var(--primary);
+  color: var(--foreground);
   font-size: 11px;
   font-weight: 500;
-}
-
-.dark .answer-activity {
-  background: rgba(59, 158, 255, 0.14);
-  border-color: rgba(59, 158, 255, 0.28);
-  color: #7cc0ff;
 }
 
 .answer-activity-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--primary);
   animation: answer-breathe 1.5s ease-in-out infinite;
 }
 
 .answer-placeholder {
   display: grid;
   gap: 8px;
-  max-width: 340px;
+  max-width: 320px;
   padding-block: 8px;
 }
 
 .answer-placeholder span {
   height: 7px;
   border-radius: 99px;
-  background: rgba(203, 213, 225, 0.65);
+  background: var(--border);
   animation: answer-breathe 1.5s ease-in-out infinite;
-}
-
-.dark .answer-placeholder span {
-  background: rgba(51, 65, 85, 0.6);
 }
 
 .answer-placeholder span:nth-child(2) { width: 82%; }
@@ -239,7 +240,6 @@
   min-height: 26px;
 }
 
-/* 呼吸微光圆点：中心实心微点 + 外层柔光晕染 */
 .execution-orb {
   position: relative;
   display: inline-block;
@@ -248,7 +248,6 @@
   flex-shrink: 0;
   border-radius: 999px;
   background: var(--primary);
-  box-shadow: 0 0 8px rgba(29, 140, 248, 0.45);
 }
 
 .execution-orb::after {
@@ -261,16 +260,14 @@
   animation: execution-orb-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-/* 单行状态流转：每次切换动作时柔和上浮渐显 */
 .execution-ticker-text {
   display: inline-block;
-  animation: execution-glide-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: execution-glide-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* 展开面板与丝线时间轴 */
 .execution-panel {
   overflow: hidden;
-  transition: opacity 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .execution-panel[data-starting-style],
@@ -290,21 +287,7 @@
   top: 6px;
   bottom: 4px;
   width: 1px;
-  background: linear-gradient(
-    180deg,
-    rgba(148, 163, 184, 0.38) 0%,
-    rgba(148, 163, 184, 0.18) 85%,
-    transparent 100%
-  );
-}
-
-.dark .execution-thread::before {
-  background: linear-gradient(
-    180deg,
-    rgba(148, 163, 184, 0.28) 0%,
-    rgba(148, 163, 184, 0.12) 85%,
-    transparent 100%
-  );
+  background: var(--border);
 }
 
 .execution-node {
@@ -314,8 +297,8 @@
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.65);
-  box-shadow: 0 0 0 2.5px var(--background);
+  background: var(--muted-foreground);
+  box-shadow: 0 0 0 2.5px var(--card);
 }
 
 .execution-node-active {
@@ -327,7 +310,7 @@
 }
 
 @keyframes answer-breathe {
-  50% { opacity: 0.45; }
+  50% { opacity: 0.42; }
 }
 
 @keyframes execution-orb-pulse {
@@ -353,12 +336,11 @@
 }
 
 @media (max-width: 1023px) {
-  .conversation-workspace > div > .conversation-header { padding-left: 52px; padding-right: 12px; }
+  .conversation-header { padding-left: 48px; padding-right: 12px; }
 }
 
 @media (max-width: 639px) {
-  .conversation-workspace > div > header { min-height: 48px; }
-  .conversation-message .markdown-content { font-size: 13.75px; line-height: 1.68; }
+  .conversation-message .markdown-content { font-size: 14.5px; line-height: 1.68; }
   .conversation-composer textarea { min-height: 36px; }
   .conversation-message [aria-label="执行过程"] button { min-height: 28px; }
 }
@@ -385,25 +367,21 @@
 .conversation-composer.is-dock::before {
   content: "";
   position: absolute;
-  inset: -26px 0 auto 0;
-  height: 26px;
+  inset: -24px 0 auto 0;
+  height: 24px;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.86) 100%);
-}
-
-.dark .conversation-composer.is-dock::before {
-  background: linear-gradient(180deg, rgba(13, 18, 28, 0) 0%, rgba(13, 18, 28, 0.9) 100%);
+  background: linear-gradient(180deg, transparent 0%, var(--card) 100%);
 }
 
 .conversation-message {
-  margin-bottom: 16px;
-  animation: message-glide-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+  margin-bottom: 18px;
+  animation: message-glide-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 @keyframes message-glide-in {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -414,15 +392,14 @@
 .conversation-message.is-user {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 5px;
+  column-gap: 6px;
   row-gap: 2px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .conversation-message.is-user > div:first-child {
   grid-column: 1 / -1;
   justify-self: end;
-  padding: 9px 15px;
 }
 
 .conversation-message.is-user > div:nth-child(2) {

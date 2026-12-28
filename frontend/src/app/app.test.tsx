@@ -47,8 +47,27 @@ describe("React 工作台基础壳层", () => {
       "href",
       "#workspace-main",
     );
-    expect(await screen.findByText("开始一个真实任务")).toBeInTheDocument();
-    expect(screen.getByLabelText("发送给 SB Agent")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /今天想做点什么/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("发送给 Harness Agent")).toBeInTheDocument();
+  });
+
+  it("示例保留原草稿、支持切换，且不会自动发送或带入新会话", async () => {
+    render(<App />);
+    await screen.findByRole("group", { name: "对话灵感" });
+    const composer = screen.getByLabelText<HTMLTextAreaElement>("发送给 Harness Agent");
+    expect(screen.queryByRole("button", { name: "分享会话给成员" })).not.toBeInTheDocument();
+    fireEvent.change(composer, { target: { value: "请用表格展示。" } });
+    fireEvent.click(screen.getByRole("button", { name: /核对材料/ }));
+    expect(composer.value).toMatch(/^请用表格展示。\n分别核对合同/);
+    fireEvent.click(screen.getByRole("button", { name: /分析数据/ }));
+    expect(composer.value).toMatch(/^请用表格展示。\n请分别提取订单表/);
+    await waitFor(() => expect(composer).toHaveFocus());
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/ask/stream"))).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "新建对话" }));
+    await waitFor(() => expect(screen.getByLabelText("发送给 Harness Agent")).toHaveValue(""));
+    await screen.findByRole("group", { name: "对话灵感" });
+    expect(screen.getByLabelText("发送给 Harness Agent")).toHaveValue("");
   });
 
   it("可以切换路由和主题", async () => {
@@ -82,7 +101,7 @@ describe("React 工作台基础壳层", () => {
   it("发送消息后消费真实 NDJSON 契约并显示最终 Markdown", async () => {
     render(<App />);
 
-    const composer = await screen.findByLabelText("发送给 SB Agent");
+    const composer = await screen.findByLabelText("发送给 Harness Agent");
     fireEvent.change(composer, { target: { value: "查询成都天气" } });
     fireEvent.keyDown(composer, { key: "Enter", code: "Enter" });
 

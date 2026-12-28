@@ -231,6 +231,61 @@ def _tool_callable_name(tool: Any) -> str:
     return str(getattr(tool, "name", None) or getattr(tool, "__name__", None) or type(tool).__name__)
 
 
+PERMISSION_MODE_ASK = "ask"
+PERMISSION_MODE_AUTO_EDIT = "auto_edit"
+PERMISSION_MODE_FULL_ACCESS = "full_access"
+VALID_PERMISSION_MODES = frozenset({
+    PERMISSION_MODE_ASK,
+    PERMISSION_MODE_AUTO_EDIT,
+    PERMISSION_MODE_FULL_ACCESS,
+})
+AUTO_EDIT_TOOL_NAMES = frozenset({
+    "workspace_write_file",
+    "workspace_replace_text",
+    "artifact_create_text",
+    "artifact_register_file",
+    "artifact_set_retained",
+    "artifact_delete",
+    "git_add",
+    "git_commit",
+    "agent_browser",
+    "official_document",
+})
+
+
+def normalize_permission_mode(value: str | None) -> str:
+    normalized = str(value or PERMISSION_MODE_ASK).strip().lower()
+    return normalized if normalized in VALID_PERMISSION_MODES else PERMISSION_MODE_ASK
+
+
+def tool_auto_approved_by_permission_mode(tool_name: str, permission_mode: str) -> bool:
+    mode = normalize_permission_mode(permission_mode)
+    if mode == PERMISSION_MODE_FULL_ACCESS:
+        return True
+    if mode == PERMISSION_MODE_AUTO_EDIT:
+        normalized_name = str(tool_name or "").replace("-", "_")
+        return normalized_name in AUTO_EDIT_TOOL_NAMES
+    return False
+
+
+def apply_permission_mode_to_tools(tools: list[Any], permission_mode: str) -> list[Any]:
+    """按权限模式调整已授权工具的确认标记；绝不放宽工具可见性、治理权限或沙箱边界。"""
+    mode = normalize_permission_mode(permission_mode)
+    if mode == PERMISSION_MODE_ASK:
+        return tools
+    adjusted: list[Any] = []
+    for tool in tools:
+        if (
+            getattr(tool, "requires_confirmation", False)
+            and tool_auto_approved_by_permission_mode(_tool_callable_name(tool), mode)
+        ):
+            if hasattr(tool, "model_copy"):
+                tool = tool.model_copy(deep=True)
+            setattr(tool, "requires_confirmation", False)
+        adjusted.append(tool)
+    return adjusted
+
+
 def _apply_s4_and_governance_filter(
     active_tools: list[Any],
     *,
@@ -438,6 +493,7 @@ def build_agent(
     budget_limit_usd: float | None = None,
     explicit_tool_ids: list[str] | None = None,
     extra_tools: list[Any] | None = None,
+    permission_mode: str = PERMISSION_MODE_ASK,
 ):
     """延迟构建 Agno Agent，接入 S4 权限优先工具检索、模型池路由与授权项目上下文（R12/R13）。"""
     settings = load_settings()
@@ -525,6 +581,9 @@ def build_agent(
         explicit_tool_ids=explicit_tool_ids,
     )
 
+    resolved_permission_mode = normalize_permission_mode(permission_mode)
+    active_tools = apply_permission_mode_to_tools(active_tools, resolved_permission_mode)
+
     snapshot = build_prompt_snapshot(
         query=query,
         user_id=user_id,
@@ -590,6 +649,7 @@ def build_agent(
         "routing_decision": routing_decision.to_dict() if routing_decision else None,
         "tool_audit": tool_audit,
         "project_id": project_id,
+        "permission_mode": resolved_permission_mode,
         "turn_overrides": list(turn_overrides),
         "cache_epoch": getattr(snapshot, "cache_epoch", None),
     }
@@ -623,6 +683,9 @@ def build_fast_agent(
         from agno.agent import Agent
     except ImportError as exc:
         raise DependencyError("缺少 agno 依赖，请先运行 pip install -e \".[dev]\"。") from exc
+
+    resolved_permission_mode = normalize_permission_mode(permission_mode)
+    active_tools = apply_permission_mode_to_tools(active_tools, resolved_permission_mode)
 
     snapshot = build_prompt_snapshot(
         query=query,

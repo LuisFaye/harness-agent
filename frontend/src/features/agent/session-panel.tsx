@@ -12,6 +12,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import type { SessionSummary } from "@/lib/api/schemas";
+import { cn } from "@/lib/utils";
 import type { SessionTimeFilter } from "./session-time-filter";
 
 interface SessionPanelProps {
@@ -29,10 +30,16 @@ interface SessionPanelProps {
   onLoadMore: () => void;
   onSelect: (sessionId: string) => void;
   onNew?: () => void;
+  onToggleFavorite?: (sessionId: string) => void;
   favoriteSessionIds?: string[];
   runningSessionIds?: string[];
   completedSessionIds?: string[];
   className?: string;
+}
+
+interface SessionGroup {
+  label: string;
+  items: SessionSummary[];
 }
 
 export function SessionPanel({
@@ -50,6 +57,7 @@ export function SessionPanel({
   onLoadMore,
   onSelect,
   onNew,
+  onToggleFavorite,
   favoriteSessionIds = [],
   runningSessionIds = [],
   completedSessionIds = [],
@@ -59,23 +67,70 @@ export function SessionPanel({
   const [searchOpen, setSearchOpen] = useState(Boolean(keyword));
   const [filterOpen, setFilterOpen] = useState(false);
   const searchId = useId();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const loadSentinelRef = useRef<HTMLDivElement | null>(null);
-  const orderedSessions = useMemo(() => {
-    if (!favoriteSessionIds.length) {
-      return sessions;
+
+  const favoriteSet = useMemo(() => new Set(favoriteSessionIds), [favoriteSessionIds]);
+
+  const sessionGroups = useMemo((): SessionGroup[] => {
+    if (!sessions.length) return [];
+    // 搜索中或只剩 1-2 条时直接平铺，避免过多空洞分组头
+    if (keyword.trim() || sessions.length <= 2) {
+      const sorted = favoriteSet.size
+        ? [...sessions].sort((a, b) => (favoriteSet.has(a.session_id) ? 0 : 1) - (favoriteSet.has(b.session_id) ? 0 : 1))
+        : sessions;
+      return [{ label: "", items: sorted }];
     }
-    const favoriteSet = new Set(favoriteSessionIds);
-    return [...sessions].sort((left, right) => {
-      const leftFavorite = favoriteSet.has(left.session_id) ? 0 : 1;
-      const rightFavorite = favoriteSet.has(right.session_id) ? 0 : 1;
-      return leftFavorite - rightFavorite;
-    });
-  }, [favoriteSessionIds, sessions]);
+
+    const favorites: SessionSummary[] = [];
+    const today: SessionSummary[] = [];
+    const recent7d: SessionSummary[] = [];
+    const earlier: SessionSummary[] = [];
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const sevenDaysAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
+
+    for (const session of sessions) {
+      if (favoriteSet.has(session.session_id)) {
+        favorites.push(session);
+        continue;
+      }
+      const ts = session.last_message_at ? new Date(session.last_message_at).getTime() : NaN;
+      if (!Number.isNaN(ts) && ts >= startOfToday) {
+        today.push(session);
+      } else if (!Number.isNaN(ts) && ts >= sevenDaysAgo) {
+        recent7d.push(session);
+      } else {
+        earlier.push(session);
+      }
+    }
+
+    const groups: SessionGroup[] = [];
+    if (favorites.length) groups.push({ label: "已收藏", items: favorites });
+    if (today.length) groups.push({ label: "今天", items: today });
+    if (recent7d.length) groups.push({ label: "近 7 天", items: recent7d });
+    if (earlier.length) groups.push({ label: "更早", items: earlier });
+    return groups;
+  }, [favoriteSet, keyword, sessions]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => onKeywordChange(searchInput.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [onKeywordChange, searchInput]);
+
+  // ⌘/Ctrl+K 快速打开并聚焦会话搜索
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen(true);
+        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     const sentinel = loadSentinelRef.current;
@@ -105,9 +160,9 @@ export function SessionPanel({
           </Button>
         ) : null}
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex min-w-0 items-center gap-1.5 truncate pl-2 text-[11.5px] font-semibold tracking-tight text-muted-foreground">
+          <h2 className="flex min-w-0 items-center gap-1.5 truncate pl-2 text-[11.5px] font-medium tracking-tight text-muted-foreground">
             <span>最近对话</span>
-            <span className="inline-flex min-w-4.5 items-center justify-center rounded-full border border-border/70 bg-background/70 px-1.5 py-0.2 text-[10.5px] font-medium text-muted-foreground tabular-nums">
+            <span className="font-mono text-[10.5px] text-muted-foreground/75 tabular-nums">
               {totalSessions}
             </span>
           </h2>
@@ -115,16 +170,19 @@ export function SessionPanel({
             <Button
               aria-label={searchOpen || keyword ? "关闭并清除会话搜索" : "搜索会话"}
               aria-expanded={searchOpen || Boolean(keyword)}
-              title="搜索会话"
-              size="icon-sm"
+              title="搜索会话 (⌘K)"
+              size="icon-xs"
               variant="ghost"
-              className={searchOpen || keyword ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground"}
+              className={searchOpen || keyword ? "bg-muted text-foreground" : "text-muted-foreground"}
               onClick={() => {
                 if (searchOpen || keyword) {
                   setSearchInput("");
                   onKeywordChange("");
                   setSearchOpen(false);
-                } else setSearchOpen(true);
+                } else {
+                  setSearchOpen(true);
+                  window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                }
               }}
             >
               <Search aria-hidden="true" className="size-3.5" />
@@ -135,21 +193,21 @@ export function SessionPanel({
                   <Button
                     aria-label="筛选会话"
                     title="筛选会话"
-                    size="icon-sm"
+                    size="icon-xs"
                     variant="ghost"
-                    className={timeFilter !== "all" ? "bg-primary-soft text-primary" : "text-muted-foreground"}
+                    className={timeFilter !== "all" ? "bg-muted text-foreground" : "text-muted-foreground"}
                   />
                 }
               >
                 <SlidersHorizontal aria-hidden="true" className="size-3.5" />
               </PopoverTrigger>
-              <PopoverContent side="bottom" align="end" className="w-56 rounded-2xl border-border p-3 shadow-lg">
-                <p className="mb-2 text-xs font-semibold text-muted-foreground">会话时间范围</p>
+              <PopoverContent side="bottom" align="end" className="w-52 rounded-xl border-border p-2.5 shadow-lg">
+                <p className="mb-2 px-1 text-[11px] font-medium text-muted-foreground">会话时间范围</p>
                 <div aria-label="会话时间范围" className="grid grid-cols-2 gap-1" role="group">
                   {([["all", "全部"], ["today", "今天"], ["yesterday", "昨天"], ["7d", "7天内"]] as const).map(([value, label]) => (
                     <Button
                       key={value}
-                      size="sm"
+                      size="xs"
                       aria-pressed={timeFilter === value}
                       variant={timeFilter === value ? "secondary" : "ghost"}
                       onClick={() => {
@@ -168,24 +226,25 @@ export function SessionPanel({
         {timeFilter !== "all" ? (
           <button
             type="button"
-            className="mx-1.5 flex min-h-7 items-center gap-1.5 self-start rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary-soft/80"
+            className="mx-1.5 flex min-h-6 items-center gap-1 self-start rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
             onClick={() => onTimeFilterChange("all")}
             aria-label="清除会话时间筛选"
           >
             {timeFilter === "today" ? "今天" : timeFilter === "yesterday" ? "昨天" : "7天内"}
-            <X aria-hidden="true" className="size-3" />
+            <X aria-hidden="true" className="size-3 text-muted-foreground" />
           </button>
         ) : null}
         {searchOpen || keyword ? (
           <div className="relative pt-0.5">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <input
+              ref={searchInputRef}
               aria-label="搜索会话"
               autoFocus
-              className="min-h-9 w-full rounded-xl border border-border bg-white/85 pr-3 pl-8.5 text-xs text-foreground shadow-2xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-primary/45 focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-ring/25 dark:bg-slate-900/75 dark:focus-visible:bg-slate-900"
+              className="h-8 w-full rounded-lg border border-border bg-card pr-2.5 pl-8 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
               id={searchId}
               onChange={(event) => setSearchInput(event.target.value)}
               placeholder="搜索标题或内容…"
@@ -199,7 +258,7 @@ export function SessionPanel({
       <SidebarContent>
         {loading ? <SessionSkeleton /> : null}
         {error ? (
-          <p className="rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive" role="alert">
+          <p className="rounded-lg border border-destructive/20 bg-destructive/8 p-2.5 text-xs text-destructive" role="alert">
             会话列表加载失败，请稍后重试。
           </p>
         ) : null}
@@ -208,57 +267,87 @@ export function SessionPanel({
             {keyword ? "没有匹配的会话" : "还没有历史对话"}
           </p>
         ) : null}
-        <SidebarMenu>
-          {orderedSessions.map((session) => {
-            const isFavorite = favoriteSessionIds.includes(session.session_id);
-            return (
-              <SidebarMenuItem key={session.session_id}>
-                <SidebarMenuButton
-                  title={session.title || "未命名对话"}
-                  isActive={session.session_id === activeSessionId}
-                  onClick={() => onSelect(session.session_id)}
-                >
-                  <span className="flex w-full min-w-0 items-center justify-between gap-2 text-left">
-                    <strong className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-[12.5px] font-medium leading-snug">
-                      {isFavorite ? (
-                        <Star
-                          aria-hidden="true"
-                          className="size-3 shrink-0 fill-current text-warning"
-                        />
-                      ) : null}
-                      <span className="truncate">{session.title || "未命名对话"}</span>
-                      {runningSessionIds.includes(session.session_id) ? (
-                        <span className="inline-flex shrink-0 items-center">
-                          <LoaderCircle
-                            aria-hidden="true"
-                            className="size-3 animate-spin text-primary motion-reduce:animate-none"
-                          />
-                          <span className="sr-only">Agent 正在处理</span>
+        <div className="space-y-3">
+          {sessionGroups.map((group) => (
+            <div key={group.label || "all"}>
+              {group.label ? (
+                <p className="mb-1 px-2 text-[10.5px] font-medium text-muted-foreground/75">
+                  {group.label}
+                </p>
+              ) : null}
+              <SidebarMenu>
+                {group.items.map((session) => {
+                  const isFavorite = favoriteSet.has(session.session_id);
+                  const isRunning = runningSessionIds.includes(session.session_id);
+                  const isCompleted = completedSessionIds.includes(session.session_id);
+                  return (
+                    <SidebarMenuItem className="group/session relative" key={session.session_id}>
+                      <SidebarMenuButton
+                        title={session.title || "未命名对话"}
+                        isActive={session.session_id === activeSessionId}
+                        onClick={() => onSelect(session.session_id)}
+                      >
+                        <span className="flex w-full min-w-0 items-center justify-between gap-2 text-left">
+                          <strong className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-[12.5px] font-normal leading-snug">
+                            {isFavorite ? (
+                              <Star
+                                aria-hidden="true"
+                                className="size-3 shrink-0 fill-amber-500 text-amber-500"
+                              />
+                            ) : null}
+                            <span className="truncate">{session.title || "未命名对话"}</span>
+                            {isRunning ? (
+                              <span className="inline-flex shrink-0 items-center">
+                                <LoaderCircle
+                                  aria-hidden="true"
+                                  className="size-3 animate-spin text-primary motion-reduce:animate-none"
+                                />
+                                <span className="sr-only">Agent 正在处理</span>
+                              </span>
+                            ) : isCompleted ? (
+                              <span className="inline-flex size-3 shrink-0 items-center justify-center">
+                                <span
+                                  aria-hidden="true"
+                                  className="size-1.5 rounded-full bg-success ring-2 ring-success/20"
+                                />
+                                <span className="sr-only">Agent 已完成，尚未查看</span>
+                              </span>
+                            ) : null}
+                            {isFavorite ? <span className="sr-only">本地收藏</span> : null}
+                          </strong>
+                          <time className={cn(
+                            "shrink-0 text-[10.5px] text-muted-foreground/75 tabular-nums",
+                            onToggleFavorite && "group-hover/session:opacity-0",
+                          )}>
+                            {formatSessionTime(session.last_message_at)}
+                          </time>
                         </span>
-                      ) : completedSessionIds.includes(session.session_id) ? (
-                        <span className="inline-flex size-3 shrink-0 items-center justify-center">
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 rounded-full bg-success ring-2 ring-success/25"
-                          />
-                          <span className="sr-only">Agent 已完成，尚未查看</span>
-                        </span>
+                      </SidebarMenuButton>
+                      {onToggleFavorite ? (
+                        <button
+                          aria-label={isFavorite ? "取消收藏" : "收藏对话"}
+                          className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/session:opacity-100"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleFavorite(session.session_id);
+                          }}
+                          title={isFavorite ? "取消收藏" : "收藏对话"}
+                          type="button"
+                        >
+                          <Star className={cn("size-3", isFavorite && "fill-amber-500 text-amber-500")} />
+                        </button>
                       ) : null}
-                      {isFavorite ? <span className="sr-only">本地收藏</span> : null}
-                    </strong>
-                    <time className="shrink-0 text-[10.5px] text-muted-foreground/70 tabular-nums">
-                      {formatSessionTime(session.last_message_at)}
-                    </time>
-                  </span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            );
-          })}
-        </SidebarMenu>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </div>
+          ))}
+        </div>
         <div ref={loadSentinelRef} />
         {hasMore ? (
           <Button
-            className="mt-1.5 w-full text-xs text-muted-foreground"
+            className="mt-2 w-full text-xs text-muted-foreground"
             disabled={loadingMore}
             onClick={onLoadMore}
             size="sm"
@@ -306,9 +395,9 @@ function formatSessionTime(value: string | null): string {
 
 function SessionSkeleton() {
   return (
-    <div aria-label="正在加载会话" className="space-y-2 p-1" role="status">
+    <div aria-label="正在加载会话" className="space-y-1.5 p-1" role="status">
       {[0, 1, 2].map((item) => (
-        <div className="h-11 animate-pulse rounded-lg bg-muted" key={item} />
+        <div className="h-8 animate-pulse rounded-lg bg-muted" key={item} />
       ))}
     </div>
   );

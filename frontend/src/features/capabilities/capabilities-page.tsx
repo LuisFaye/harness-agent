@@ -282,7 +282,13 @@ export function CapabilitiesPage() {
 
   async function refreshAll() {
     setNotice(null);
-    await Promise.all([toolsQuery.refetch(), skillsQuery.refetch(), databaseQuery.refetch(), mcpQuery.refetch()]);
+    await Promise.all([
+      toolsQuery.refetch(),
+      skillsQuery.refetch(),
+      profilesQuery.refetch(),
+      databaseQuery.refetch(),
+      mcpQuery.refetch(),
+    ]);
   }
 
   function handleSkillAction(
@@ -305,43 +311,55 @@ export function CapabilitiesPage() {
         </Button>
       </PageHeader>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Summary active={tab === "tools"} icon={<Wrench />} label="Agent Tools" onClick={() => selectTab("tools")} value={`${tools.filter((item) => item.available).length}/${tools.length}`} />
-        <Summary active={tab === "skills"} icon={<Blocks />} label="可调用 Skills" onClick={() => selectTab("skills")} value={`${skills.filter((item) => item.callable_by_agent).length}/${skills.length}`} />
-        <Summary active={tab === "agents"} icon={<Bot />} label="协作智能体" onClick={() => selectTab("agents")} value={`${(profilesQuery.data?.items ?? []).filter((item) => item.enabled).length}/${(profilesQuery.data?.items ?? []).length}`} />
-        <Summary active={tab === "database"} icon={<Database />} label="数据库连接" onClick={() => selectTab("database")} value={`${databases.filter((item) => item.status === "connected").length}/${databases.length}`} />
-        <Summary active={tab === "mcp"} icon={<ServerCog />} label="已连接 MCP" onClick={() => selectTab("mcp")} value={`${servers.filter((item) => item.status === "connected").length}/${servers.length}`} />
-      </div>
-
-      {notice ? <div className="mt-5 rounded-xl border border-success/25 bg-success/5 px-4 py-3 text-sm text-success" role="status">{notice}</div> : null}
-      {effectiveMutationError ? <div className="mt-5 rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">{effectiveMutationError.message}</div> : null}
-
       <div
         aria-label="能力类型"
-        className="liquid-segmented mt-6 max-w-full overflow-x-auto"
+        className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
         role="tablist"
       >
-        {([
-          ["tools", "Tool"],
-          ["skills", "Skill"],
-          ["agents", "智能体"],
-          ["database", "数据库连接"],
-          ["mcp", "MCP"],
-        ] as const).map(([value, label]) => (
-          <button
-            aria-controls={`capability-panel-${value}`}
-            aria-selected={tab === value}
-            className="liquid-segmented-tab shrink-0"
-            id={`capability-tab-${value}`}
-            key={value}
-            onClick={() => selectTab(value)}
-            role="tab"
-            type="button"
-          >
-            {label}
-          </button>
-        ))}
+        <CapabilityTabCard
+          active={tab === "tools"}
+          icon={<Wrench />}
+          id="tools"
+          label="Agent Tools"
+          onClick={() => selectTab("tools")}
+          value={`${tools.filter((item) => item.available).length}/${tools.length}`}
+        />
+        <CapabilityTabCard
+          active={tab === "skills"}
+          icon={<Blocks />}
+          id="skills"
+          label="可调用 Skills"
+          onClick={() => selectTab("skills")}
+          value={`${skills.filter((item) => item.callable_by_agent).length}/${skills.length}`}
+        />
+        <CapabilityTabCard
+          active={tab === "agents"}
+          icon={<Bot />}
+          id="agents"
+          label="协作智能体"
+          onClick={() => selectTab("agents")}
+          value={`${(profilesQuery.data?.items ?? []).filter((item) => item.enabled).length}/${(profilesQuery.data?.items ?? []).length}`}
+        />
+        <CapabilityTabCard
+          active={tab === "database"}
+          icon={<Database />}
+          id="database"
+          label="数据库连接"
+          onClick={() => selectTab("database")}
+          value={`${databases.filter((item) => item.status === "connected").length}/${databases.length}`}
+        />
+        <CapabilityTabCard
+          active={tab === "mcp"}
+          icon={<ServerCog />}
+          id="mcp"
+          label="已连接 MCP"
+          onClick={() => selectTab("mcp")}
+          value={`${servers.filter((item) => item.status === "connected").length}/${servers.length}`}
+        />
       </div>
+
+      {notice ? <div className="mt-4 rounded-xl border border-success/25 bg-success/8 px-3.5 py-2.5 text-xs font-medium text-success" role="status">{notice}</div> : null}
+      {effectiveMutationError ? <div className="mt-4 rounded-xl border border-destructive/25 bg-destructive/8 px-3.5 py-2.5 text-xs font-medium text-destructive" role="alert">{effectiveMutationError.message}</div> : null}
 
       <div
         aria-labelledby={`capability-tab-${tab}`}
@@ -468,38 +486,50 @@ export function CapabilitiesPage() {
   );
 }
 
-function Summary({
+function CapabilityTabCard({
   active,
   icon,
+  id,
   label,
   onClick,
   value,
 }: {
   active: boolean;
   icon: React.ReactElement;
+  id: CapabilityTab;
   label: string;
   onClick: () => void;
   value: string;
 }) {
   return (
     <button
-      aria-pressed={active}
+      aria-controls={`capability-panel-${id}`}
+      aria-selected={active}
       className={cn(
-        "flex w-full items-center gap-3.5 rounded-2xl border bg-card p-4 text-left shadow-2xs transition-all duration-150 hover:border-primary/35 hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active ? "border-primary/45 ring-2 ring-primary/12" : "border-border/85",
+        "group flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-all duration-140 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active
+          ? "border-foreground/25 bg-muted/65 shadow-2xs ring-1 ring-foreground/10"
+          : "border-border bg-card hover:border-input hover:bg-muted/30",
       )}
+      id={`capability-tab-${id}`}
       onClick={onClick}
+      role="tab"
       type="button"
     >
       <span
         aria-hidden="true"
-        className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/15 bg-primary-soft text-primary shadow-2xs [&>svg]:size-5"
+        className={cn(
+          "grid size-9 shrink-0 place-items-center rounded-lg border transition-colors [&>svg]:size-4",
+          active
+            ? "border-foreground/15 bg-foreground text-background"
+            : "border-border bg-muted/60 text-muted-foreground group-hover:text-foreground",
+        )}
       >
         {icon}
       </span>
       <div className="min-w-0">
-        <strong className="block text-2xl leading-7 font-semibold tracking-tight text-foreground tabular-nums">{value}</strong>
-        <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground">{label}</span>
+        <strong className="block font-mono text-lg leading-6 font-semibold tracking-tight text-foreground tabular-nums">{value}</strong>
+        <span className="block truncate text-xs font-medium text-muted-foreground">{label}</span>
       </div>
     </button>
   );

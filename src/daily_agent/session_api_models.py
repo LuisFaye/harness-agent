@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 from daily_agent.memory import DEFAULT_SESSION_ID, DEFAULT_USER_ID
 
+PermissionMode = Literal["ask", "auto_edit", "full_access"]
+
 
 class ClientMessage(BaseModel):
     """前端当前页面已显示的最近消息，用于数据库历史不可用时兜底。"""
@@ -55,6 +57,10 @@ class AskRequest(BaseModel):
         default=None,
         max_length=64,
         description="可选，明确点名某个已启用的智能体角色配置编号",
+    )
+    permission_mode: PermissionMode = Field(
+        default="ask",
+        description="工具确认权限模式：ask 每次确认（默认）/ auto_edit 工作区自动 / full_access 完全自动",
     )
 
 

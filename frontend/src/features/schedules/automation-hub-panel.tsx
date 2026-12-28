@@ -204,12 +204,30 @@ export function AutomationHubPanel({ userId = "" }: { userId?: string }) {
   return (
     <div className="space-y-5">
       {plans.flatMap((plan) => plan.deliveries.filter((d) => d.status === "waiting_confirmation" && d.task_id && d.confirmation_id)
-        .map((d) => <div className="flex items-center gap-2 text-sm" key={d.delivery_id}>
-          {plan.name} · {plan.template.goal}
-          {[true, false].map((approved) => <Button key={String(approved)} size="sm" disabled={confirm.isPending}
-            onClick={() => confirm.mutate({ task: d.task_id!, ticket: d.confirmation_id!, approved })}>
-            {approved ? "确认执行" : "拒绝"}</Button>)}
-        </div>))}
+        .map((d) => (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-2.5 text-xs"
+            key={d.delivery_id}
+            role="status"
+          >
+            <span className="min-w-0 font-medium text-foreground">
+              待确认执行 · {plan.name}（{plan.template.goal}）
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {[true, false].map((approved) => (
+                <Button
+                  disabled={confirm.isPending}
+                  key={String(approved)}
+                  onClick={() => confirm.mutate({ task: d.task_id!, ticket: d.confirmation_id!, approved })}
+                  size="xs"
+                  variant={approved ? "default" : "outline"}
+                >
+                  {approved ? "确认执行" : "拒绝"}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )))}
       {/* 分段导航与时区说明 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="liquid-segmented" role="tablist" aria-label="自动化工作区视图">
@@ -256,10 +274,10 @@ export function AutomationHubPanel({ userId = "" }: { userId?: string }) {
       {activeTab === "plans" ? (
         <div className="space-y-5">
           {/* 自然语言创建计划 */}
-          <section className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+          <section className="rounded-xl border border-border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <span className="grid size-8.5 place-items-center rounded-xl border border-border/80 bg-primary-soft text-primary shadow-2xs">
+                <span className="grid size-8 place-items-center rounded-lg border border-border bg-muted/60 text-foreground">
                   <Sparkles className="size-4" />
                 </span>
                 <div>
@@ -270,7 +288,7 @@ export function AutomationHubPanel({ userId = "" }: { userId?: string }) {
               <div className="flex flex-wrap gap-1.5">
                 {PRESET_TEMPLATES.map((tpl) => (
                   <button
-                    className="rounded-full border border-border bg-background/85 px-2.5 py-1 text-xs font-medium text-foreground/80 shadow-2xs transition hover:border-primary/35 hover:bg-primary-soft hover:text-primary"
+                    className="rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground/85 transition-colors hover:border-input hover:bg-muted hover:text-foreground"
                     key={tpl.label}
                     onClick={() => {
                       setPrompt(tpl.prompt);
@@ -285,21 +303,47 @@ export function AutomationHubPanel({ userId = "" }: { userId?: string }) {
               </div>
             </div>
 
-            <div key={fileKey} className="mt-4 space-y-2 rounded-xl border border-border/75 bg-muted/35 p-3 text-xs text-muted-foreground">
-              <p>当前可手动执行两期月报差额对比。定时调度未启用，预览时间仅供参考。上传事件只触发执行，仍使用计划绑定的 A、B 两份文件。</p>
-              {["A", "B"].map((label, index) => (
-                <label className="flex items-center gap-2 text-foreground" key={label}>{label} 期工作簿
-                  <input type="file" accept=".xlsx" onChange={(event) => {
-                    const file = event.target.files?.[0] ?? null;
-                    setFiles((prev) => prev.map((old, i) => index === i ? file : old));
-                  }} />
-                </label>
-              ))}
+            <div key={fileKey} className="mt-4 space-y-2.5 rounded-xl border border-border bg-muted/25 p-3.5 text-xs">
+              <p className="text-muted-foreground">当前可手动执行两期月报差额对比。定时调度未启用，预览时间仅供参考。上传事件只触发执行，仍使用计划绑定的 A、B 两份文件。</p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {["A", "B"].map((label, index) => {
+                  const selectedFile = files[index];
+                  return (
+                    <label
+                      className="flex cursor-pointer items-center justify-between gap-2.5 rounded-lg border border-dashed border-border bg-card px-3 py-2.5 transition-colors hover:border-input hover:bg-muted/30"
+                      key={label}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <FileSpreadsheet aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0">
+                          <span className="block font-medium text-foreground">{label} 期工作簿</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">
+                            {selectedFile ? selectedFile.name : "点击选择 .xlsx 文件"}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-md border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                        {selectedFile ? "更换" : "选择"}
+                      </span>
+                      <input
+                        accept=".xlsx"
+                        aria-label={`${label} 期工作簿`}
+                        className="sr-only"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0] ?? null;
+                          setFiles((prev) => prev.map((old, i) => index === i ? file : old));
+                        }}
+                        type="file"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-            <div className="mt-4 grid gap-3 md:grid-cols-[1fr_180px]">
+            <div className="mt-3.5 grid gap-2.5 md:grid-cols-[1fr_196px]">
               <input
                 aria-label="自然语言自动化需求"
-                className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm shadow-2xs outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-ring/25"
+                className="h-9.5 w-full rounded-lg border border-border bg-card px-3 text-sm outline-none transition-colors focus:border-input focus:ring-2 focus:ring-ring/25"
                 onChange={(e) => {
                   setPrompt(e.target.value);
                   setPreview(null);
@@ -309,7 +353,7 @@ export function AutomationHubPanel({ userId = "" }: { userId?: string }) {
               />
               <select
                 aria-label="计划时区"
-                className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm shadow-2xs outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-ring/25"
+                className="workbench-select h-9.5 rounded-lg border border-border bg-card px-3 text-sm outline-none transition-colors focus:border-input focus:ring-2 focus:ring-ring/25"
                 onChange={(e) => {
                   setTimezone(e.target.value);
                   setPreview(null);

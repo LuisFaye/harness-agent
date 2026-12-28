@@ -85,15 +85,15 @@ export function RunsPage() {
   return (
     <section
       aria-labelledby="runs-page-title"
-      className="flex h-full min-h-0 flex-col overflow-hidden"
+      className="runs-workspace flex h-full min-h-0 flex-col overflow-hidden"
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="shrink-0 border-b border-border/75 bg-white/55 px-5 py-4 backdrop-blur-md sm:px-6 sm:py-5 dark:bg-transparent">
+        <div className="shrink-0 border-b border-border bg-card px-5 py-3.5 sm:px-6">
           <PageHeader title="运行监控" description="查看运行状态、任务结果和执行过程。" icon={Activity} id="runs-page-title">
-          <Button disabled={workspace.listFetching} onClick={() => void workspace.refresh()} variant="outline">
-            <RefreshCw aria-hidden="true" className={workspace.listFetching ? "animate-spin" : ""} />
-            刷新
-          </Button>
+            <Button disabled={workspace.listFetching} onClick={() => void workspace.refresh()} size="sm" variant="outline">
+              <RefreshCw aria-hidden="true" className={workspace.listFetching ? "animate-spin" : ""} />
+              刷新
+            </Button>
           </PageHeader>
           <GovernanceDashboardPanel />
         </div>

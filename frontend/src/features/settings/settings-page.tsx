@@ -58,9 +58,13 @@ export function SettingsPage() {
                 <RefreshCw aria-hidden="true" className={configQuery.isFetching ? "animate-spin" : ""} />刷新
               </Button>
             </>
-          ) : (
+          ) : activeSection === "memory" ? (
             <Button onClick={() => queryClient.invalidateQueries({ queryKey: ["memories"] })} variant="outline">
               <RefreshCw aria-hidden="true" />刷新记忆
+            </Button>
+          ) : (
+            <Button onClick={() => queryClient.invalidateQueries({ queryKey: ["projects"] })} variant="outline">
+              <RefreshCw aria-hidden="true" />刷新项目
             </Button>
           )}
         </div>

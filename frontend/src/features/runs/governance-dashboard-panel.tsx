@@ -15,7 +15,7 @@ export function GovernanceDashboardPanel() {
     return (
       <section
         aria-label="质量与费用治理看板"
-        className="mt-4 rounded-2xl border border-border bg-card/80 px-4 py-3 text-xs text-muted-foreground shadow-2xs"
+        className="mt-3 rounded-xl border border-border bg-muted/35 px-3.5 py-2 text-xs text-muted-foreground"
         role="status"
       >
         正在加载质量与费用治理看板...
@@ -28,21 +28,21 @@ export function GovernanceDashboardPanel() {
     return (
       <section
         aria-label="质量与费用治理看板"
-        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-xs text-destructive"
+        className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/25 bg-destructive/8 px-3.5 py-2 text-xs text-destructive"
         role="alert"
       >
         <div className="flex items-center gap-2">
-          <AlertCircle className="size-4 shrink-0" />
+          <AlertCircle className="size-3.5 shrink-0" />
           <span>质量与费用治理看板加载失败：{errMsg}</span>
         </div>
         <Button
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
-          size="sm"
+          size="xs"
           type="button"
           variant="outline"
         >
-          <RefreshCw aria-hidden="true" className={query.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
+          <RefreshCw aria-hidden="true" className={query.isFetching ? "size-3 animate-spin" : "size-3"} />
           重试
         </Button>
       </section>
@@ -71,30 +71,30 @@ export function GovernanceDashboardPanel() {
   return (
     <section
       aria-label="质量与费用治理看板"
-      className="mt-4 rounded-2xl border border-border bg-muted/35 p-3 shadow-2xs"
+      className="mt-3 overflow-hidden rounded-xl border border-border bg-muted/25"
     >
-      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        <StatPill
-          icon={<CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />}
+      <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <StatCell
+          icon={<CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />}
           label={`任务完成率 (${data.completed_tasks}/${data.total_tasks})`}
           value={pct}
         />
-        <StatPill
-          icon={<Coins className="size-4 text-primary" />}
+        <StatCell
+          icon={<Coins className="size-3.5 text-muted-foreground" />}
           label="累计用量 / 估算费用"
           value={`${tokenLabel} · ${costLabel}`}
         />
-        <StatPill
-          icon={<Layers className="size-4 text-sky-600 dark:text-sky-400" />}
+        <StatCell
+          icon={<Layers className="size-3.5 text-muted-foreground" />}
           label="默认执行模式"
           value={data.parallel_mode_default === "single_agent" ? "单 Agent 默认（受控并行待试点）" : data.parallel_mode_default}
         />
-        <StatPill
+        <StatCell
           icon={
             data.isolation.shell_git_exposed ? (
-              <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400" />
+              <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+              <ShieldAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
             )
           }
           label={`隔离边界 (${data.isolation.os_name})`}
@@ -102,13 +102,13 @@ export function GovernanceDashboardPanel() {
         />
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <Cpu className="size-3.5 text-primary/80" />
-          视图范围：{scopeLabel}（统计窗口：全量历史） · {data.isolation.reason}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/35 px-3 py-1.5 text-[11px] text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+          <Cpu className="size-3 shrink-0 text-muted-foreground" />
+          <span className="truncate">视图范围：{scopeLabel}（全量历史） · {data.isolation.reason}</span>
         </span>
         {data.total_tasks === 0 ? (
-          <span className="rounded-full border border-border/70 bg-background/70 px-2 py-0.5 text-[10px]">
+          <span className="shrink-0 rounded border border-border bg-card px-1.5 py-0.2 text-[10px]">
             当前范围暂无任务记录
           </span>
         ) : null}
@@ -116,7 +116,7 @@ export function GovernanceDashboardPanel() {
           <div className="flex flex-wrap items-center gap-1.5">
             {failureEntries.map(([stage, count]) => (
               <span
-                className="rounded-full border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 font-mono text-[10px] text-rose-700 dark:text-rose-300"
+                className="rounded border border-rose-400/35 bg-rose-500/10 px-1.5 py-0.2 font-mono text-[10px] text-rose-700 dark:text-rose-300"
                 key={stage}
               >
                 失败阶段 {stage}: {count}
@@ -129,7 +129,7 @@ export function GovernanceDashboardPanel() {
   );
 }
 
-function StatPill({
+function StatCell({
   icon,
   label,
   value,
@@ -139,10 +139,10 @@ function StatPill({
   value: string;
 }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-border/80 bg-card/90 px-3 py-2.5 shadow-2xs">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border/70 bg-background/85 shadow-2xs">{icon}</span>
+    <div className="flex items-center gap-2.5 px-3 py-2">
+      <span className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card">{icon}</span>
       <div className="min-w-0">
-        <div className="truncate text-[11px] text-muted-foreground">{label}</div>
+        <div className="truncate text-[10.5px] text-muted-foreground">{label}</div>
         <div className="truncate text-xs font-semibold tracking-tight text-foreground tabular-nums">{value}</div>
       </div>
     </div>

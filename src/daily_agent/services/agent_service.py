@@ -34,7 +34,12 @@ from daily_agent.response_constraints import (
 )
 from daily_agent.response_route import should_use_fast_response
 from daily_agent.runtime_state import generate_run_id
-from daily_agent.agent import PromptSnapshot, build_prompt_snapshot
+from daily_agent.agent import (
+    PromptSnapshot,
+    build_prompt_snapshot,
+    normalize_permission_mode,
+    tool_auto_approved_by_permission_mode,
+)
 from daily_agent.artifact_deliverables import register_run_deliverables_quietly
 from daily_agent.artifact_service import ArtifactService
 from daily_agent.skill_catalog import get_skill_name_for_tool
@@ -129,7 +134,9 @@ class AskService:
         user_message_persisted: bool = False,
         client_messages: list[Any] | None = None,
         project_id: str | None = None,
+        permission_mode: str = "ask",
     ) -> AskServiceResult:
+        resolved_permission_mode = normalize_permission_mode(permission_mode)
         request_run_id = run_id or generate_run_id("ask")  # API 可提前创建；CLI 不传时仍保持兼容。
         started_at = time.perf_counter()
         started_at_iso = datetime.now().astimezone().isoformat()
@@ -219,6 +226,7 @@ class AskService:
                 cancellation_check=cancellation_check,
                 working_state_tracker=working_state_tracker,
                 turn_overrides=turn_overrides,
+                permission_mode=resolved_permission_mode,
             )
             if cancellation_check and cancellation_check() and execution.status != "cancelled":
                 execution = _build_cancelled_execution(
@@ -395,6 +403,7 @@ class AskService:
         cancellation_check: CancellationCheck | None = None,
         working_state_tracker: WorkingStateTracker | None = None,
         turn_overrides: tuple[tuple[str, str], ...] = (),
+        permission_mode: str = "ask",
     ) -> tuple[TaskPlan, ExecutionResult, list[TraceEvent]]:
         match = self.skill_gateway.resolve(query=query, user_id=user_id, session_id=session_id)
         if not match:
@@ -415,14 +424,16 @@ class AskService:
                 "cancellation_check": cancellation_check,
                 "working_state_tracker": working_state_tracker,
             }
-            if turn_overrides:
-                import inspect
+            import inspect
 
-                sig = inspect.signature(self.react_runner.run)
-                if "turn_overrides" in sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-                ):
-                    run_kwargs["turn_overrides"] = turn_overrides
+            sig = inspect.signature(self.react_runner.run)
+            accepts_var_kw = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            )
+            if turn_overrides and ("turn_overrides" in sig.parameters or accepts_var_kw):
+                run_kwargs["turn_overrides"] = turn_overrides
+            if permission_mode != "ask" and ("permission_mode" in sig.parameters or accepts_var_kw):
+                run_kwargs["permission_mode"] = permission_mode
             if turn and isinstance(self.react_runner, AgentLoopRunner):
                 run_kwargs["turn"] = turn
             execution = self.react_runner.run(**run_kwargs)
@@ -529,7 +540,9 @@ class AskService:
             trace = _build_skill_trace(match=match, plan=plan, execution=execution, extracted_memories=extracted_memories)
             return plan, execution, trace
 
-        if match.skill.requires_confirmation and not match.is_continuation:
+        skill_tool_name = str(match.skill.tool_name or match.skill.name).replace("-", "_")
+        auto_approved_skill = tool_auto_approved_by_permission_mode(skill_tool_name, permission_mode)
+        if match.skill.requires_confirmation and not match.is_continuation and not auto_approved_skill:
             logger.info("skill waiting for confirmation: skill=%s", match.skill.name)
             self.skill_session_store.upsert(
                 user_id=user_id,
@@ -597,7 +610,10 @@ class AskService:
             state={
                 **previous_state,
                 "run_id": run_id,
-                "confirmation_received": bool(match.session and match.session.status == SKILL_STATUS_NEEDS_CONFIRMATION),
+                "confirmation_received": bool(
+                    auto_approved_skill
+                    or (match.session and match.session.status == SKILL_STATUS_NEEDS_CONFIRMATION)
+                ),
             },
             run_id=run_id,
         )

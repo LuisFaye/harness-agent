@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,9 @@ from daily_agent.skill_runtime import (
 MAX_OUTPUT_CHARS = 12000
 DEFAULT_TIMEOUT_SECONDS = 60
 MAX_TIMEOUT_SECONDS = 300
+DAEMON_RETRY_MAX_WAIT_SECONDS = 12.0
+DAEMON_RETRY_POLL_SECONDS = 0.5
+_DAEMON_SOCKET_RE = re.compile(r"socket:\s*([^)\s]+)")
 SUPPORTED_ACTIONS = {
     "chat",
     "open",
@@ -115,8 +120,24 @@ def _build_command(*, inputs: dict[str, Any], query: str, working_directory: str
 
 
 def _run_command(command: list[str], timeout_seconds: int) -> subprocess.CompletedProcess[str]:
+    completed = _exec_once(command, timeout_seconds)
+    if completed.returncode == 0:
+        return completed
+
+    output = _compact_output((completed.stderr or "") + ("\n" + completed.stdout if completed.stdout else ""))
+    if _is_daemon_startup_race(output):
+        _wait_for_daemon_socket(output)
+        completed = _exec_once(command, timeout_seconds)
+        if completed.returncode == 0:
+            return completed
+        output = _compact_output((completed.stderr or "") + ("\n" + completed.stdout if completed.stdout else ""))
+
+    raise DailyAgentError(f"agent-browser 返回非零状态码 {completed.returncode}：{output or '无输出'}")
+
+
+def _exec_once(command: list[str], timeout_seconds: int) -> subprocess.CompletedProcess[str]:
     try:
-        completed = subprocess.run(
+        return subprocess.run(
             command,
             check=False,
             capture_output=True,
@@ -128,10 +149,28 @@ def _run_command(command: list[str], timeout_seconds: int) -> subprocess.Complet
     except OSError as exc:
         raise DailyAgentError(f"agent-browser 执行失败：{exc}") from exc
 
-    if completed.returncode != 0:
-        output = _compact_output((completed.stderr or "") + ("\n" + completed.stdout if completed.stdout else ""))
-        raise DailyAgentError(f"agent-browser 返回非零状态码 {completed.returncode}：{output or '无输出'}")
-    return completed
+
+def _is_daemon_startup_race(output: str) -> bool:
+    return "daemon failed to start" in str(output or "").lower()
+
+
+def _wait_for_daemon_socket(output: str) -> None:
+    """后台 LaunchAgent 冷启动 daemon 可能慢于 CLI 自身超时，短暂轮询等待 socket 就绪后再重试一次。"""
+    max_wait = max(0.0, float(DAEMON_RETRY_MAX_WAIT_SECONDS))
+    poll = max(0.05, float(DAEMON_RETRY_POLL_SECONDS))
+    if max_wait <= 0:
+        return
+    match = _DAEMON_SOCKET_RE.search(output or "")
+    socket_path = Path(match.group(1)).expanduser() if match else None
+    deadline = time.monotonic() + max_wait
+    if socket_path is None:
+        time.sleep(min(1.5, max_wait))
+        return
+    while time.monotonic() < deadline:
+        if socket_path.exists():
+            time.sleep(min(0.3, poll))
+            return
+        time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
 
 
 def _chat_instruction(*, inputs: dict[str, Any], query: str) -> str:

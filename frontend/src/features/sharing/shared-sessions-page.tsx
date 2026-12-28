@@ -41,7 +41,7 @@ export function SharedSessionsPage() {
         </header>
         <div className="space-y-3">
           {share.messages.map((message) => (
-            <article className={message.role === "user" ? "ml-auto max-w-[85%] rounded-2xl border border-primary/15 bg-primary-soft px-4 py-3 text-foreground shadow-2xs" : "max-w-[92%] rounded-2xl border border-border/85 bg-card px-4 py-3 shadow-2xs"} key={message.id}>
+            <article className={message.role === "user" ? "ml-auto max-w-[82%] rounded-2xl rounded-br-md border border-border bg-muted px-4 py-3 text-foreground" : "max-w-[92%] rounded-xl border border-border bg-card px-4 py-3"} key={message.id}>
               <p className="mb-1 text-[11px] font-medium text-muted-foreground">{message.role === "user" ? "原用户" : message.role === "assistant" ? "Harness Agent" : "系统"}</p>
               {message.role === "assistant" ? (
                 <Suspense fallback={<p className="whitespace-pre-wrap text-sm leading-6">{message.content}</p>}>
@@ -73,11 +73,11 @@ export function SharedSessionsPage() {
       {shares.isLoading ? <PageLoader /> : (
         <div className="grid gap-3.5 md:grid-cols-2">
           {(shares.data?.items || []).map((share) => (
-            <button className="group rounded-2xl border border-border/85 bg-card p-4.5 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md" key={share.id} onClick={() => navigate(`/shared/${share.id}`)} type="button">
-              <span className="mb-3 grid size-9 place-items-center rounded-xl border border-primary/15 bg-primary-soft text-primary">
-                <MessagesSquare className="size-4.5" />
+            <button className="group rounded-xl border border-border bg-card p-4 text-left transition-colors duration-140 hover:border-input hover:bg-muted/25" key={share.id} onClick={() => navigate(`/shared/${share.id}`)} type="button">
+              <span className="mb-3 grid size-8.5 place-items-center rounded-lg border border-border bg-muted/60 text-foreground">
+                <MessagesSquare className="size-4" />
               </span>
-              <h2 className="truncate font-semibold tracking-tight group-hover:text-primary">{share.title}</h2>
+              <h2 className="truncate text-sm font-semibold tracking-tight text-foreground">{share.title}</h2>
               <p className="mt-1 text-xs text-muted-foreground">{share.owner_display_name} · {share.message_count} 条消息</p>
             </button>
           ))}

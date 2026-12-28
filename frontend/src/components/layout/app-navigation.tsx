@@ -1,4 +1,4 @@
-import { CalendarClock, ChartNoAxesCombined, ChevronRight, Grid2X2, LayoutGrid, MoreHorizontal, Share2, Settings, UsersRound } from "lucide-react";
+import { CalendarClock, ChartNoAxesCombined, ChevronRight, Blocks, PanelsTopLeft, MoreHorizontal, Share2, Settings, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 
@@ -8,8 +8,8 @@ import { useAuth } from "@/features/auth/auth-provider";
 import { cn } from "@/lib/utils";
 
 const primaryNavigation = [
-  { to: "/agent", label: "智能工作台", icon: LayoutGrid, owner: false },
-  { to: "/capabilities", label: "能力中心", icon: Grid2X2, owner: true },
+  { to: "/agent", label: "智能工作台", icon: PanelsTopLeft, owner: false },
+  { to: "/capabilities", label: "能力中心", icon: Blocks, owner: true },
   { to: "/runs", label: "运行监控", icon: ChartNoAxesCombined, owner: false },
   { to: "/schedules", label: "自动任务", icon: CalendarClock, owner: true },
 ];
@@ -47,17 +47,17 @@ export function AppNavigation({ onNavigate }: { onNavigate?: () => void }) {
         <PopoverTrigger render={<Button variant="ghost" className={cn("shell-navigation-link shell-more-trigger", activeMoreItem && "is-active")} aria-label="更多功能" title="更多功能" />}>
           <MoreHorizontal aria-hidden="true" />
           <span>更多与设置</span>
-          <ChevronRight aria-hidden="true" className="shell-more-chevron ml-auto" />
+          <ChevronRight aria-hidden="true" className="shell-more-chevron ml-auto size-3.5 opacity-60" />
         </PopoverTrigger>
-        <PopoverContent side="bottom" align="start" className="shell-more-popover w-64 max-w-[calc(100vw-2rem)] p-1.5">
-          <p className="px-2.5 pb-1 pt-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">空间与设置</p>
+        <PopoverContent side="bottom" align="start" className="shell-more-popover w-60 max-w-[calc(100vw-2rem)] p-1.5">
+          <p className="px-2.5 pb-1 pt-1 text-[10.5px] font-medium tracking-wider text-muted-foreground uppercase">空间与设置</p>
           <nav aria-label="更多功能" className="space-y-0.5">
             {items.map(({ to, label, description, icon: Icon }) => (
               <NavLink key={to} to={to} onClick={navigate} className={({ isActive }) => cn(
-                "group/more flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-foreground/[0.045] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.06]",
-                isActive && "bg-primary-soft text-primary",
+                "group/more flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isActive && "bg-muted text-foreground",
               )}>
-                <span className="liquid-glass-pill grid size-7.5 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors group-hover/more:text-primary">
+                <span className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground transition-colors group-hover/more:text-foreground">
                   <Icon aria-hidden="true" className="size-3.5 shrink-0" />
                 </span>
                 <span className="min-w-0 flex-1">

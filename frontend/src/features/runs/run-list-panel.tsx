@@ -56,18 +56,18 @@ export function RunListPanel({
   return (
     <aside
       aria-label="Agent 运行列表"
-      className="flex h-full min-h-0 flex-col overflow-hidden bg-muted/20"
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-muted/15"
     >
-      <form className="grid gap-3 border-b border-border/75 bg-background/40 p-3.5" onSubmit={submit}>
-        <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+      <form className="grid gap-2.5 border-b border-border bg-card p-3" onSubmit={submit}>
+        <label className="grid gap-1 text-[11.5px] font-medium text-muted-foreground">
           搜索运行
           <span className="relative">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground/80"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <input
-              className="h-9.5 w-full rounded-xl border border-border/85 bg-background pr-3 pl-9 text-sm text-foreground shadow-2xs outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="h-8.5 w-full rounded-lg border border-border bg-card pr-3 pl-8 text-xs text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
               onChange={(event) => onFilterChange({ ...filters, keyword: event.target.value })}
               placeholder="run_id 或用户输入"
               type="search"
@@ -76,10 +76,10 @@ export function RunListPanel({
           </span>
         </label>
         <div className="grid grid-cols-2 gap-2">
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+          <label className="grid gap-1 text-[11.5px] font-medium text-muted-foreground">
             状态
             <select
-              className="h-9.5 rounded-xl border border-border/85 bg-background px-3 text-sm text-foreground shadow-2xs outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="workbench-select h-8.5 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
               onChange={(event) => {
                 const nextStatus = event.target.value;
                 onFilterChange({ ...filters, status: nextStatus });
@@ -99,10 +99,10 @@ export function RunListPanel({
               <option value="cancelled">已取消</option>
             </select>
           </label>
-          <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+          <label className="grid gap-1 text-[11.5px] font-medium text-muted-foreground">
             会话 ID
             <input
-              className="h-9.5 min-w-0 rounded-xl border border-border/85 bg-background px-3 text-sm text-foreground shadow-2xs outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="h-8.5 min-w-0 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
               onChange={(event) => onFilterChange({ ...filters, sessionId: event.target.value })}
               placeholder="精确匹配"
               type="text"
@@ -111,8 +111,8 @@ export function RunListPanel({
           </label>
         </div>
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          <Button size="sm" type="submit">应用筛选</Button>
-          <Button onClick={onResetFilters} size="sm" type="button" variant="ghost">
+          <Button size="xs" type="submit">应用筛选</Button>
+          <Button onClick={onResetFilters} size="xs" type="button" variant="ghost">
             <X aria-hidden="true" />
             清空
           </Button>
@@ -142,9 +142,9 @@ export function RunListPanel({
             <button
               aria-selected={selected}
               className={cn(
-                "mb-1.5 grid min-h-24 w-full gap-1.5 rounded-xl border px-3.5 py-3 text-left transition-all duration-150 active:scale-[0.99]",
-                "border-border/65 bg-card/85 hover:border-primary/30 hover:bg-card hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                selected && "border-primary/40 bg-card shadow-xs ring-1 ring-primary/15",
+                "mb-1.5 grid min-h-22 w-full gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-colors duration-120",
+                "border-border bg-card hover:border-input hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                selected && "border-foreground/25 bg-muted/60 ring-1 ring-foreground/10",
               )}
               key={item.run_id}
               onClick={() => onSelect(item.run_id)}

@@ -138,8 +138,8 @@ export function MessageScroller({
             ) : null}
             {error ? (
               <MessageScrollerItem messageId="history-error">
-                <div className="mx-auto w-full max-w-[860px] px-4 pt-6 sm:px-6">
-                  <p className="rounded-xl bg-destructive/10 p-4 text-sm text-destructive" role="alert">
+                <div className="mx-auto w-full max-w-(--conversation-width) px-4 pt-6 sm:px-6">
+                  <p className="rounded-xl border border-destructive/20 bg-destructive/8 p-3.5 text-sm text-destructive" role="alert">
                     消息历史加载失败，新消息暂时不能安全地关联上下文。
                   </p>
                 </div>
@@ -159,7 +159,7 @@ export function MessageScroller({
                   messageId={messageKey}
                   scrollAnchor={messageKey === lastUserMessageKey}
                 >
-                  <div className="mx-auto w-full max-w-[860px] px-4 sm:px-6">
+                  <div className="mx-auto w-full max-w-(--conversation-width) px-4 sm:px-6">
                     <MessageItem
                       artifacts={artifactsForRun(artifacts, message.run_id)}
                       canRegenerate={canRegenerate}
@@ -184,7 +184,7 @@ export function MessageScroller({
               <MessageScrollerItem messageId={`run:${projection?.runId || "interaction"}`}>
                 <section
                   aria-label="当前运行"
-                  className="mx-auto mt-1 w-full max-w-[860px] border-t px-4 pt-4 sm:px-6"
+                  className="mx-auto mt-1 w-full max-w-(--conversation-width) border-t px-4 pt-4 sm:px-6"
                 >
                   <RunInteractionCard
                     busy={isRunning}
@@ -288,8 +288,8 @@ function MessageItem({
     <Message className="conversation-message group/message mb-5" from={isUser ? "user" : "assistant"}>
       {!isUser ? (
         <div className="mb-1 flex min-h-6 items-center gap-2 text-xs font-medium text-muted-foreground">
-          <AgentMark className="size-5 rounded-[6px] [&_svg]:size-3" />
-          <span className="text-[12.5px] font-semibold text-foreground/90">Harness Agent</span>
+          <AgentMark className="size-5.5 rounded-[5px]" />
+          <span className="text-[13px] font-semibold text-foreground">Harness Agent</span>
           {(!isLiveAssistant || answerSettled) ? <MessageTimestamp createdAt={message.created_at} /> : null}
         </div>
       ) : null}
