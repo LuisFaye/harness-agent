@@ -128,11 +128,41 @@ CREATE TABLE IF NOT EXISTS task_history (
     status VARCHAR(32) NOT NULL COMMENT '执行状态（如 success、error）',
     error_message TEXT NULL COMMENT '失败时的错误信息',
     metadata_json JSON NULL COMMENT '扩展元数据 JSON',
+    run_id VARCHAR(128) GENERATED ALWAYS AS (
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.run_id')), '')
+    ) STORED COMMENT '从 metadata_json.run_id 生成，供运行列表按 run_id 检索',
+    session_id VARCHAR(128) GENERATED ALWAYS AS (
+        COALESCE(
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.session_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.prompt_snapshot.session_id')), '')
+        )
+    ) STORED COMMENT '从 metadata_json 生成的会话 ID，供运行列表筛选',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (id),
     KEY idx_user_created (user_id, created_at),
-    KEY idx_user_task (user_id, task_type, created_at)
+    KEY idx_user_task (user_id, task_type, created_at),
+    KEY idx_user_task_run_id (user_id, task_type, run_id, id),
+    KEY idx_user_task_session_id (user_id, task_type, session_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='任务执行历史表（ask / 命令等，供排查与上下文摘要）';
+
+ALTER TABLE task_history
+    ADD COLUMN run_id VARCHAR(128) GENERATED ALWAYS AS (
+        NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.run_id')), '')
+    ) STORED COMMENT '从 metadata_json.run_id 生成，供运行列表按 run_id 检索' AFTER metadata_json;
+
+ALTER TABLE task_history
+    ADD COLUMN session_id VARCHAR(128) GENERATED ALWAYS AS (
+        COALESCE(
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.session_id')), ''),
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.prompt_snapshot.session_id')), '')
+        )
+    ) STORED COMMENT '从 metadata_json 生成的会话 ID，供运行列表筛选' AFTER run_id;
+
+ALTER TABLE task_history
+    ADD INDEX idx_user_task_run_id (user_id, task_type, run_id, id);
+
+ALTER TABLE task_history
+    ADD INDEX idx_user_task_session_id (user_id, task_type, session_id);
 
 CREATE TABLE IF NOT EXISTS agent_runs (
     run_id VARCHAR(128) NOT NULL COMMENT '一次 Agent 运行的全链路唯一标识',
