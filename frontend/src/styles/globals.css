@@ -55,7 +55,9 @@
 /* BoardUI 纯中性碳灰阶 + 可切换主题强调色 */
 :root {
   color-scheme: light;
-  --background: #f7f7f7;
+  --background: #ffffff;
+  --shell-canvas: #ffffff;
+  --chat-island: #f7f7f7;
   --foreground: #0a0a0a;
   --card: #ffffff;
   --card-foreground: #0a0a0a;
@@ -66,24 +68,24 @@
   --primary: #3080ff;
   --primary-foreground: #ffffff;
   --primary-strong: #155dfc;
-  --primary-soft: rgba(48, 128, 255, 0.09);
+  --primary-soft: rgba(48, 128, 255, 0.1);
   --accent-cta: #3080ff;
   --accent-cta-hover: #155dfc;
   --accent-cta-fg: #ffffff;
 
-  --secondary: #f2f2f2;
+  --secondary: #ebebeb;
   --secondary-foreground: #262626;
-  --muted: #f5f5f5;
+  --muted: #ebebeb;
   --muted-foreground: #737373;
   --text-tertiary: #a1a1a1;
-  --accent: #f2f2f2;
+  --accent: #ebebeb;
   --accent-foreground: #0a0a0a;
   --destructive: #dc2626;
   --success: #059669;
   --warning: #d97706;
   --border: #ebebeb;
   --input: #d4d4d4;
-  --ring: rgba(48, 128, 255, 0.32);
+  --ring: rgba(48, 128, 255, 0.34);
   --radius: 0.625rem;
   --sidebar: #f7f7f7;
   --sidebar-foreground: #525252;
@@ -91,45 +93,57 @@
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #ebebeb;
   --sidebar-accent-foreground: #0a0a0a;
-  --sidebar-border: #ebebeb;
-  --sidebar-ring: rgba(48, 128, 255, 0.32);
+  --sidebar-border: #ffffff;
+  --sidebar-ring: rgba(48, 128, 255, 0.34);
+
+  --composer-add-bg: #f7f7f7;
+  --composer-add-hover: #ebebeb;
+  --code-card-bg: #ffffff;
+  --code-chip-bg: #faf5ff;
+  --code-chip-border: #f3e8ff;
+  --code-chip-fg: #9333ea;
 
   --cta-bg: #171717;
   --cta-fg: #ffffff;
   --cta-hover: #262626;
   --surface-subtle: #fafafa;
-  --agent-progress-ring: #404040;
+  --agent-progress-ring: #525252;
   --agent-progress-quaternary: #d4d4d4;
   --agent-progress-icon: #737373;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-tab: cubic-bezier(0.32, 0.72, 0, 1);
   --shadow-2xs: 0 1px 0 rgba(0, 0, 0, 0.04);
   --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow-card: 0 1px 1px 0 rgba(0, 0, 0, 0.05), 0 4px 12px -4px rgba(0, 0, 0, 0.04);
-  --shadow-elevated: 0 1px 1px 0 rgba(0, 0, 0, 0.04), 0 12px 32px -8px rgba(0, 0, 0, 0.12);
+  --shadow-sidebar: 0 1px 0 0 rgba(0, 0, 0, 0.02), 0 1px 12px 0 rgba(0, 0, 0, 0.06), 0 0 1px 0 rgba(0, 0, 0, 0.24);
+  --shadow-card: 0 1px 1px 0 rgba(0, 0, 0, 0.05), 0 2px 6px -2px rgba(0, 0, 0, 0.04);
+  --shadow-dropdown: 0 1px 1px 0 rgba(0, 0, 0, 0.06), 0 8px 24px -6px rgba(0, 0, 0, 0.12), 0 0 1px 0 rgba(0, 0, 0, 0.08);
+  --shadow-elevated: 0 1px 1px 0 rgba(0, 0, 0, 0.05), 0 14px 36px -10px rgba(0, 0, 0, 0.14);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0a0a0a;
+  --background: #121212;
+  --shell-canvas: #121212;
+  --chat-island: #171717;
   --foreground: #fafafa;
-  --card: #171717;
+  --card: #262626;
   --card-foreground: #fafafa;
-  --popover: #1c1c1c;
+  --popover: #202020;
   --popover-foreground: #fafafa;
 
   --primary: #3080ff;
   --primary-foreground: #ffffff;
   --primary-strong: #5aa0ff;
-  --primary-soft: rgba(48, 128, 255, 0.14);
+  --primary-soft: rgba(48, 128, 255, 0.16);
   --accent-cta: #3080ff;
   --accent-cta-hover: #4992ff;
   --accent-cta-fg: #ffffff;
 
   --secondary: #262626;
   --secondary-foreground: #e5e5e5;
-  --muted: #202020;
-  --muted-foreground: #8c8c8c;
-  --text-tertiary: #5c5c5c;
+  --muted: #262626;
+  --muted-foreground: #8f8f8f;
+  --text-tertiary: #737373;
   --accent: #262626;
   --accent-foreground: #fafafa;
   --destructive: #f87171;
@@ -138,26 +152,35 @@
   --border: #262626;
   --input: #404040;
   --ring: rgba(48, 128, 255, 0.42);
-  --sidebar: #121212;
+  --sidebar: #171717;
   --sidebar-foreground: #a1a1a1;
   --sidebar-primary: #fafafa;
   --sidebar-primary-foreground: #0a0a0a;
   --sidebar-accent: #262626;
   --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: #222222;
+  --sidebar-border: #262626;
   --sidebar-ring: rgba(48, 128, 255, 0.42);
+
+  --composer-add-bg: #404040;
+  --composer-add-hover: #525252;
+  --code-card-bg: #121212;
+  --code-chip-bg: rgba(60, 3, 102, 0.52);
+  --code-chip-border: #6e11b0;
+  --code-chip-fg: #c07eff;
 
   --cta-bg: #fafafa;
   --cta-fg: #0a0a0a;
   --cta-hover: #e5e5e5;
   --surface-subtle: #1c1c1c;
-  --agent-progress-ring: rgba(255, 255, 255, 0.56);
+  --agent-progress-ring: rgba(255, 255, 255, 0.62);
   --agent-progress-quaternary: #404040;
   --agent-progress-icon: #8c8c8c;
   --shadow-2xs: 0 1px 0 rgba(0, 0, 0, 0.4);
-  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.45);
-  --shadow-card: 0 1px 1px 0 rgba(0, 0, 0, 0.24), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
-  --shadow-elevated: 0 1px 1px 0 rgba(0, 0, 0, 0.28), 0 18px 44px -10px rgba(0, 0, 0, 0.72);
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.36);
+  --shadow-sidebar: 0 1px 0 0 rgba(0, 0, 0, 0.12), 0 1px 12px 0 rgba(0, 0, 0, 0.24), 0 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-card: 0 1px 1px 0 rgba(0, 0, 0, 0.28), 0 4px 12px -4px rgba(0, 0, 0, 0.42);
+  --shadow-dropdown: 0 1px 1px 0 rgba(0, 0, 0, 0.3), 0 10px 28px -6px rgba(0, 0, 0, 0.62), 0 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-elevated: 0 1px 1px 0 rgba(0, 0, 0, 0.3), 0 18px 44px -10px rgba(0, 0, 0, 0.72);
 }
 
 /* 可切换主题强调色预设 */
@@ -292,13 +315,161 @@
 }
 
 .liquid-glass-window {
-  background: var(--sidebar);
+  background: var(--shell-canvas);
 }
 
 .liquid-glass {
   background: var(--popover);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-elevated);
+  box-shadow: var(--shadow-dropdown);
+}
+
+/* BoardUI 标志性主发送按钮：垂直渐变 + 顶部内高光 + 丝滑悬停渐变叠加 + 弹性按压 */
+.bui-send-button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--accent-cta-fg);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-cta) 84%, white 16%) 0%,
+    var(--accent-cta) 54%,
+    color-mix(in srgb, var(--accent-cta) 88%, black 12%) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 1px 2px rgba(0, 0, 0, 0.14);
+  transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 180ms ease;
+}
+
+.bui-send-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-cta) 74%, white 26%) 0%,
+    var(--accent-cta-hover) 100%
+  );
+  transition: opacity 180ms ease;
+}
+
+.bui-send-button:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.bui-send-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+/* BoardUI 弹窗/单选圆点指示器 */
+.bui-radio-dot {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--input);
+  background: transparent;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.bui-radio-dot[data-checked="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.bui-radio-dot[data-checked="true"]::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+/* BoardUI 风格代码块卡片（同时美化 Streamdown 内置代码块与自定义代码块） */
+.bui-code-card,
+.markdown-content [data-streamdown="code-block"] {
+  margin: 0.85rem 0;
+  gap: 0 !important;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--code-card-bg) !important;
+  padding: 0 !important;
+  box-shadow: var(--shadow-xs);
+}
+
+.bui-code-card-header,
+.markdown-content [data-streamdown="code-block-header"] {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  background: transparent !important;
+  padding: 0 12px !important;
+}
+
+.bui-code-lang-chip,
+.markdown-content [data-streamdown="code-block-header"] > span:first-child {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  border-radius: 6px;
+  border: 1px solid var(--code-chip-border);
+  background: var(--code-chip-bg);
+  padding-inline: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--code-chip-fg);
+}
+
+.markdown-content [data-streamdown="code-block-actions"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.markdown-content [data-streamdown="code-block-actions"] button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.markdown-content [data-streamdown="code-block-actions"] button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.markdown-content [data-streamdown="code-block-body"] {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 10px 14px !important;
+}
+
+.bui-code-card pre,
+.markdown-content [data-streamdown="code-block"] pre {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  font-size: 12px;
+  line-height: 1.65;
 }
 
 .liquid-glass-pill {
@@ -715,6 +886,48 @@
   animation: agent-progress-ring-spin 1.35s linear infinite;
 }
 
+/* BoardUI Composer 运行中流光边框 + 柔和顶缘彩虹光晕 */
+@keyframes bui-composer-loader-dash {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100px;
+  }
+}
+
+@keyframes bui-composer-aura-shift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.bui-composer-loader-path {
+  animation: 4.5s linear infinite bui-composer-loader-dash;
+}
+
+.bui-composer-aura {
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(94, 234, 212, 0.36) 0%,
+    rgba(70, 186, 236, 0.34) 24%,
+    rgba(150, 119, 200, 0.34) 52%,
+    rgba(230, 51, 164, 0.32) 78%,
+    rgba(0, 250, 167, 0.32) 100%
+  );
+  background-size: 200% 100%;
+  filter: blur(16px);
+  animation: 6s ease-in-out infinite bui-composer-aura-shift;
+}
+
+.dark .bui-composer-aura {
+  opacity: 0.55;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bui-agent-thinking-label,
   .shimmer-text,
@@ -725,7 +938,9 @@
   }
   .agent-progress-strike,
   .agent-progress-counter,
-  .agent-progress-ring-indeterminate {
+  .agent-progress-ring-indeterminate,
+  .bui-composer-loader-path,
+  .bui-composer-aura {
     animation: none;
   }
   .bui-agent-thinking-star {

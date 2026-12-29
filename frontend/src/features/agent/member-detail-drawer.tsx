@@ -21,18 +21,19 @@ interface MemberDetailDrawerProps {
   memberRunId: string;
   canCancel?: boolean;
   cancelling?: boolean;
+  embedded?: boolean;
   onCancelMember?: (memberRunId: string) => void;
   onClose: () => void;
 }
 
 const MEMBER_STATE_LABEL: Record<string, { label: string; className: string }> = {
-  assigned: { label: "已分配", className: "border-slate-400/30 bg-slate-500/10 text-slate-600 dark:text-slate-300" },
-  running: { label: "执行中", className: "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300" },
-  pending_review: { label: "待复核", className: "border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300" },
-  completed: { label: "已验收", className: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300" },
-  failed: { label: "未通过", className: "border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-300" },
-  cancel_requested: { label: "正在取消", className: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300" },
-  cancelled: { label: "已取消", className: "border-slate-400/30 bg-slate-500/10 text-slate-500" },
+  assigned: { label: "已分配", className: "border-border bg-muted text-muted-foreground" },
+  running: { label: "执行中", className: "border-primary/25 bg-primary-soft text-primary" },
+  pending_review: { label: "待复核", className: "border-border bg-muted text-foreground" },
+  completed: { label: "已验收", className: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
+  failed: { label: "未通过", className: "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300" },
+  cancel_requested: { label: "正在取消", className: "border-border bg-muted text-muted-foreground" },
+  cancelled: { label: "已取消", className: "border-border bg-muted text-muted-foreground" },
 };
 
 export function MemberDetailDrawer({
@@ -40,6 +41,7 @@ export function MemberDetailDrawer({
   memberRunId,
   canCancel = false,
   cancelling = false,
+  embedded = false,
   onCancelMember,
   onClose,
 }: MemberDetailDrawerProps) {
@@ -76,18 +78,25 @@ export function MemberDetailDrawer({
 
   return (
     <>
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-30 bg-black/25 backdrop-blur-xs lg:hidden"
-        onClick={onClose}
-      />
+      {!embedded ? (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-30 bg-black/25 backdrop-blur-xs lg:hidden"
+          onClick={onClose}
+        />
+      ) : null}
       <aside
         aria-label="成员执行与依据详情"
-        className="fixed inset-y-0 right-0 z-40 flex h-full w-[min(96vw,380px)] shrink-0 flex-col border-l border-border/80 bg-popover/95 shadow-2xl backdrop-blur-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:w-[356px] lg:bg-sidebar/60 lg:shadow-none"
+        className={cn(
+          "flex h-full min-h-0 flex-col",
+          embedded
+            ? "w-full bg-transparent"
+            : "fixed inset-y-0 right-0 z-40 w-[min(96vw,380px)] shrink-0 border-l border-border bg-card shadow-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:w-[356px] lg:shadow-none",
+        )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
+        <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary-soft text-primary">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground">
               <Bot aria-hidden="true" className="size-3.5" />
             </span>
             <div className="min-w-0">
@@ -101,16 +110,22 @@ export function MemberDetailDrawer({
               ) : null}
             </div>
           </div>
-          <Button
-            aria-label="关闭成员详情"
-            onClick={onClose}
-            ref={closeBtnRef}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <X aria-hidden="true" className="size-4" />
-          </Button>
+          {!embedded ? (
+            <Button
+              aria-label="关闭成员详情"
+              onClick={onClose}
+              ref={closeBtnRef}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </Button>
+          ) : (
+            <button className="sr-only" onClick={onClose} ref={closeBtnRef} type="button">
+              关闭成员详情
+            </button>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5 text-xs">
@@ -215,11 +230,11 @@ export function MemberDetailDrawer({
                   <ul className="space-y-2">
                     {detail.evidences.map((ev) => (
                       <li
-                        className="rounded-xl border border-sky-400/25 bg-sky-50/55 p-2.5 dark:bg-sky-950/25"
+                        className="rounded-xl border border-border bg-card p-2.5 shadow-2xs"
                         key={ev.evidence_id}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-primary">
+                          <span className="font-mono text-[11px] font-semibold text-foreground">
                             {ev.evidence_id}
                           </span>
                           <span className="truncate text-[10.5px] text-muted-foreground">
@@ -227,7 +242,7 @@ export function MemberDetailDrawer({
                           </span>
                         </div>
                         {ev.snippet ? (
-                          <p className="mt-1.5 rounded-lg bg-background/80 px-2 py-1.5 text-[11px] leading-relaxed text-foreground">
+                          <p className="mt-1.5 rounded-lg bg-muted/50 px-2 py-1.5 text-[11px] leading-relaxed text-foreground">
                             {ev.snippet}
                           </p>
                         ) : null}

@@ -134,7 +134,7 @@ export function TaskPlanPanel({
   return (
     <section
       aria-label="任务计划与步骤面板"
-      className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all duration-200"
+      className="overflow-hidden rounded-2xl border border-border bg-card shadow-(--shadow-card) transition-all duration-200"
     >
       {/* BoardUI AgentProgress 风格紧凑头部：持久化圆形进度环 + 状态计数 + 最小化切换 */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
@@ -559,8 +559,8 @@ function StepRow({
         "animate-ui-enter relative transition-all duration-200",
         isRunning
           ? hasDetails
-            ? "rounded-2xl border border-border bg-muted/35 px-3 py-2"
-            : "rounded-full border border-border bg-muted/35 px-3 py-1.5"
+            ? "rounded-2xl border border-border bg-card px-3 py-2 shadow-2xs dark:bg-[#2c2c2c]"
+            : "rounded-full border border-border bg-card px-3 py-1.5 shadow-2xs dark:bg-[#2c2c2c]"
           : hasDetails
             ? "rounded-xl px-2 py-1.5 hover:bg-muted/30"
             : "rounded-full px-2 py-1.5 hover:bg-muted/25",

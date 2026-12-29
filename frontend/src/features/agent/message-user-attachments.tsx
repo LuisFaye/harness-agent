@@ -46,7 +46,7 @@ export function MessageUserAttachments({ attachments, className }: MessageUserAt
           const isSheet = [".xlsx", ".xls", ".csv"].includes(attachment.suffix.toLowerCase());
           const badge = resolveCoverageBadge(attachment);
           const commonClass =
-            "group flex max-w-full items-center gap-2.5 rounded-2xl border border-white/80 bg-white/80 px-2.5 py-2 text-left text-xs shadow-xs backdrop-blur-md transition-all hover:border-primary/40 hover:bg-white/95 hover:shadow-md hover:shadow-sky-500/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-slate-700/55 dark:bg-slate-900/70 dark:hover:bg-slate-900/90";
+            "group flex max-w-full items-center gap-2.5 rounded-2xl border border-border bg-card px-2.5 py-2 text-left text-xs shadow-xs transition-colors hover:border-input hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
           const label = (
             <>
               {image ? (

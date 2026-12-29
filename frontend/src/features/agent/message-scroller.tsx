@@ -1,6 +1,5 @@
 import {
   Check,
-  ChevronRight,
   Copy,
   Download,
   LoaderCircle,
@@ -23,6 +22,10 @@ import {
   MessageContent,
 } from "@/components/ai-elements/message";
 import { AgentMark } from "@/components/layout/agent-mark";
+import {
+  AgentProgressMinimizeIcon,
+  AgentProgressStepIcon,
+} from "@/components/ui/agent-progress";
 import { Button } from "@/components/ui/button";
 import {
   MessageScroller as MessageScrollerRoot,
@@ -374,7 +377,7 @@ function MessageItem({
           label={copied ? "已复制" : "复制消息"}
           onClick={() => void copyMessage()}
         >
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied ? <Check aria-hidden="true" className="text-success" /> : <Copy aria-hidden="true" />}
         </MessageAction>
         {canDownloadMarkdown ? (
           <MessageAction
@@ -511,15 +514,17 @@ function MessageRunTimeline({
     return (
       <button
         aria-label="思考过程：查看该轮执行过程"
-        className="group/history-trigger mb-1.5 -ml-1.5 inline-flex items-center gap-1.5 self-start rounded-lg px-1.5 py-0.5 text-xs font-medium text-muted-foreground/90 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="group/history-trigger mb-3 flex min-h-[42px] w-full max-w-[540px] items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-2 text-left text-[13px] font-medium text-muted-foreground shadow-(--shadow-card) transition-colors hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setRequested(true)}
         type="button"
       >
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground/45" />
-        <span>已思考 · 查看过程</span>
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3.5 shrink-0 opacity-45 transition-transform duration-150 group-hover/history-trigger:translate-x-0.5 group-hover/history-trigger:opacity-75"
+        <span className="flex min-w-0 items-center gap-2.5">
+          <AgentProgressStepIcon status="completed" />
+          <span className="text-foreground/85">已思考 · 查看过程</span>
+        </span>
+        <AgentProgressMinimizeIcon
+          className="shrink-0 opacity-85 transition-opacity group-hover/history-trigger:opacity-100"
+          minimized
         />
       </button>
     );
@@ -527,8 +532,8 @@ function MessageRunTimeline({
 
   if (runDetailQuery.isLoading) {
     return (
-      <p className="mb-1.5 -ml-1.5 inline-flex items-center gap-1.5 self-start px-1.5 py-0.5 text-xs text-muted-foreground" role="status">
-        <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-primary" />
+      <p className="mb-3 flex min-h-[42px] w-full max-w-[540px] items-center gap-2.5 rounded-2xl border border-border bg-card px-3 py-2 text-[13px] text-muted-foreground shadow-(--shadow-card)" role="status">
+        <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-muted-foreground" />
         正在加载思考过程…
       </p>
     );
@@ -539,13 +544,13 @@ function MessageRunTimeline({
       && runDetailQuery.error.status === 404;
     if (unavailable) {
       return (
-        <p className="mb-3 rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-xs text-muted-foreground shadow-2xs">
+        <p className="mb-3 w-full max-w-[540px] rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 text-xs text-muted-foreground shadow-2xs">
           该轮执行过程已不可用。
         </p>
       );
     }
     return (
-      <div className="mb-3 flex min-h-10 items-center gap-3 rounded-xl border border-border/80 bg-card px-3.5 py-2 shadow-2xs">
+      <div className="mb-3 flex min-h-[42px] w-full max-w-[540px] items-center gap-3 rounded-2xl border border-border/80 bg-card px-3.5 py-2 shadow-2xs">
         <p className="min-w-0 flex-1 text-xs text-muted-foreground" role="alert">
           执行过程加载失败。
         </p>

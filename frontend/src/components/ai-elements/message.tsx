@@ -37,7 +37,7 @@ export function MessageContent({
     <div
       className={cn(
         "min-w-0 max-w-full text-sm leading-6",
-        "group-[.is-user]:rounded-2xl group-[.is-user]:border group-[.is-user]:border-primary/15 group-[.is-user]:bg-primary-soft group-[.is-user]:px-4 group-[.is-user]:py-3",
+        "group-[.is-user]:rounded-2xl group-[.is-user]:bg-card group-[.is-user]:px-3.5 group-[.is-user]:py-2.5",
         "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
         className,
       )}
@@ -67,12 +67,14 @@ export type MessageActionProps = ComponentProps<typeof Button> & {
 export function MessageAction({
   children,
   label,
+  title,
   ...props
 }: MessageActionProps) {
   return (
     <Button
       aria-label={label}
       size="icon-sm"
+      title={title ?? label}
       type="button"
       variant="ghost"
       {...props}

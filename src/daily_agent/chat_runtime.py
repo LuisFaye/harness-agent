@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 import math
 
-from daily_agent.config import load_config_file
+from daily_agent.config import load_config_file, load_settings
 from daily_agent.deep_file_reader import DeepFileReader
 from daily_agent.errors import MissingConfigError
 from daily_agent.model_provider import model_supports_vision
@@ -114,12 +114,13 @@ class TurnGovernance(ToolGovernanceManager):
 
 class ChatTurn:
     def __init__(self, runtime, user_id, session_id, project_id, attachment_ids):
-        projects, attachments, manager, settings = runtime
+        projects, attachments, manager, _startup_settings = runtime
         self.project_store = projects
         self.project_id = project_id
         self.governance = TurnGovernance(manager, projects, user_id, project_id)
         self.config = load_config_file().get("model", {})
-        self.router = model_pool(settings, self.config)
+        # 设置页保存后立即生效：模型池按当前配置构建，不沿用进程启动时的缓存。
+        self.router = model_pool(load_settings(), self.config)
         self.tools = attachment_tools(attachments, user_id, session_id, attachment_ids)
         self.audit: dict[str, Any] = {}
 

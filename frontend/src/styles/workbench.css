@@ -83,17 +83,20 @@ input[type="checkbox"]:disabled {
   cursor: not-allowed;
 }
 
-/* 主工作区容器：Linear 风格微内嵌纯白/深曜画布 */
+/* 主工作区容器：BoardUI 悬浮圆角岛 (rounded-3xl) */
 .workspace-stage {
-  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
-}
-.dark .workspace-stage {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: none;
 }
 
-/* 左侧栏与导航 */
-.shell-brand { min-height: 52px; padding: 10px 14px; }
-.shell-navigation { padding: 4px 10px 10px; gap: 2px; }
+/* BoardUI 悬浮侧栏岛样式：纯白高光外框 + 立体物理阴影 */
+.shell-sidebar-island {
+  background: var(--sidebar);
+  border-color: var(--sidebar-border);
+  box-shadow: var(--shadow-sidebar);
+}
+
+.shell-brand { min-height: 44px; padding: 8px 12px 4px; }
+.shell-navigation { padding: 4px 4px 6px; gap: 1px; }
 .shell-navigation-link {
   position: relative;
   display: flex;
@@ -103,43 +106,81 @@ input[type="checkbox"]:disabled {
   width: 100%;
   min-height: 34px;
   padding: 5px 10px;
-  border-radius: 8px;
+  border-radius: 12px;
   color: var(--sidebar-foreground);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
   border: 1px solid transparent;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms var(--ease-spring), color 140ms ease;
 }
 .shell-navigation-link svg {
   width: 15.5px;
   height: 15.5px;
   flex-shrink: 0;
-  opacity: 0.72;
-  transition: opacity 120ms ease, color 120ms ease;
+  color: var(--muted-foreground);
+  transition: opacity 140ms ease, color 140ms ease;
 }
 .shell-navigation-link:hover {
-  background: rgba(9, 9, 11, 0.045);
+  background: var(--sidebar-accent);
   color: var(--foreground);
 }
-.shell-navigation-link:hover svg { opacity: 0.95; }
-.dark .shell-navigation-link:hover {
-  background: rgba(255, 255, 255, 0.055);
-  color: var(--foreground);
-}
+.shell-navigation-link:hover svg { color: var(--foreground); }
 .shell-navigation-link.is-active {
+  background: var(--sidebar-accent);
+  color: var(--foreground);
+  font-weight: 600;
+  border-color: transparent;
+}
+.shell-navigation-link.is-active svg { color: var(--foreground); }
+
+/* BoardUI 顶部三段图标胶囊导航：rounded-[18px] 外槽 + 弹性展开白/深灰胶囊 */
+.shell-top-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 18px;
+  background: var(--muted);
+}
+.shell-top-tab {
+  display: inline-flex;
+  flex: 1 1 0%;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 10px;
+  border-radius: 15px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  text-decoration: none;
+  transition:
+    flex-grow 280ms var(--ease-tab),
+    background-color 200ms var(--ease-tab),
+    color 160ms ease,
+    box-shadow 200ms ease;
+}
+.shell-top-tab:hover {
+  color: var(--foreground);
+}
+.shell-top-tab.is-active {
+  flex: 1.75 1 0%;
   background: var(--card);
   color: var(--foreground);
   font-weight: 600;
-  border-color: var(--border);
-  box-shadow: var(--shadow-2xs);
+  box-shadow: var(--shadow-xs);
 }
-.dark .shell-navigation-link.is-active {
-  background: #262626;
+.dark .shell-top-tab.is-active {
+  background: #333333;
   color: #fafafa;
-  border-color: #333333;
 }
-.shell-navigation-link.is-active svg { opacity: 1; color: var(--foreground); }
+.shell-top-tab svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
 
 .shell-more-trigger[data-popup-open] {
   background: rgba(9, 9, 11, 0.06);
@@ -166,80 +207,73 @@ input[type="checkbox"]:disabled {
 }
 .shell-navigation-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-/* 轻量化克制的新建任务入口：高质感白底细边 / 深灰按钮，不再喧宾夺主 */
+/* BoardUI 风格轻量化「新智能体 / 新建任务」行 */
 .shell-new-conversation {
-  min-height: 35px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--card);
+  min-height: 34px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--foreground);
-  box-shadow: var(--shadow-2xs);
   font-size: 13px;
   font-weight: 500;
-  transition: background-color 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
+  transition: background-color 140ms var(--ease-spring), color 140ms ease;
 }
-.shell-new-conversation svg { width: 15px; height: 15px; color: var(--muted-foreground); transition: color 130ms ease; }
+.shell-new-conversation svg { width: 15.5px; height: 15.5px; color: var(--muted-foreground); transition: color 140ms ease; }
 .shell-new-conversation:hover {
-  background: var(--card);
-  border-color: var(--input);
+  background: var(--sidebar-accent);
   color: var(--foreground);
-  box-shadow: var(--shadow-xs);
 }
 .shell-new-conversation:hover svg { color: var(--foreground); }
-.dark .shell-new-conversation {
-  background: #1c1c1c;
-  border-color: #2e2e2e;
-}
-.dark .shell-new-conversation:hover {
-  background: #262626;
-  border-color: #404040;
-}
 
-/* 最近对话列表 */
+/* 最近对话列表（BoardUI 无分割线自然留白 + 柔和胶囊选中态） */
 .shell-session-panel {
   border: 0;
-  border-top: 1px solid var(--sidebar-border);
   border-radius: 0;
   background: transparent;
-  padding-top: 8px;
+  padding-top: 10px;
 }
-.shell-session-panel [data-slot="sidebar-header"] { gap: 6px; border-bottom: 0; padding: 0 10px 4px; }
-.shell-session-panel [data-slot="sidebar-content"] { padding: 2px 10px 12px; overscroll-behavior: contain; }
-.shell-session-panel [data-slot="sidebar-menu"] { gap: 1px; }
+.shell-session-panel [data-slot="sidebar-header"] { gap: 6px; border-bottom: 0; padding: 0 4px 4px; }
+.shell-session-panel [data-slot="sidebar-content"] { padding: 2px 4px 10px; overscroll-behavior: contain; }
+.shell-session-panel [data-slot="sidebar-menu"] { gap: 2px; }
 .shell-session-panel [data-slot="sidebar-menu-button"] {
   position: relative;
   height: auto;
   min-height: 32px;
-  border-radius: 8px;
-  padding: 5px 8px;
+  border-radius: 12px;
+  padding: 5px 10px;
   border: 1px solid transparent;
   color: var(--sidebar-foreground);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms var(--ease-spring), color 140ms ease;
 }
 .shell-session-panel [data-slot="sidebar-menu-button"]:hover {
-  background: rgba(9, 9, 11, 0.045);
+  background: color-mix(in srgb, var(--sidebar-accent) 75%, transparent);
   color: var(--foreground);
-}
-.dark .shell-session-panel [data-slot="sidebar-menu-button"]:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #fafafa;
 }
 .shell-session-panel [data-slot="sidebar-menu-button"][data-active="true"] {
-  background: var(--card);
+  background: var(--sidebar-accent);
   color: var(--foreground);
-  border-color: var(--border);
-  box-shadow: var(--shadow-2xs);
-}
-.dark .shell-session-panel [data-slot="sidebar-menu-button"][data-active="true"] {
-  background: #262626;
-  color: #fafafa;
-  border-color: #333333;
+  border-color: transparent;
+  box-shadow: none;
 }
 .shell-session-panel [data-slot="sidebar-menu-button"] strong { font-weight: 450; font-size: 13px; }
 .shell-session-panel [data-slot="sidebar-menu-button"][data-active="true"] strong { font-weight: 560; }
 
+/* BoardUI 底部悬浮账号卡片 */
+.shell-account-card {
+  background: color-mix(in srgb, var(--muted) 72%, transparent);
+  transition: background-color 150ms ease;
+}
+.shell-account-card:hover {
+  background: var(--muted);
+}
+.dark .shell-account-card {
+  background: #222222;
+}
+.dark .shell-account-card:hover {
+  background: #2a2a2a;
+}
+
 .shell-account {
-  border-top: 1px solid var(--sidebar-border);
   background: transparent;
 }
 .session-time-filter { border-radius: 8px; padding: 2px; background: var(--muted); }
@@ -323,17 +357,72 @@ input[type="checkbox"]:disabled {
   .page-header-actions { width: 100%; }
 }
 
-@media (min-width: 1024px) {
-  .shell-sidebar-collapsed .shell-new-conversation { padding-inline: 0; justify-content: center; }
-  .shell-sidebar-collapsed .shell-new-conversation > span,
-  .shell-sidebar-collapsed .shell-navigation-label,
-  .shell-sidebar-collapsed .shell-navigation-link > span,
-  .shell-sidebar-collapsed .shell-more-chevron,
-  .shell-sidebar-collapsed > div > .shell-session-panel,
-  .shell-sidebar-collapsed .sidebar-resize-handle,
-  .shell-sidebar-collapsed .shell-account > span:first-child { display: none; }
-  .shell-sidebar-collapsed .shell-navigation { padding-inline: 8px; }
-  .shell-sidebar-collapsed .shell-navigation-link { justify-content: center; padding-inline: 0; }
-  .shell-sidebar-collapsed .shell-account { justify-content: center; padding-inline: 0; }
-  .shell-sidebar-collapsed .shell-account > span:last-child { flex-direction: column; }
+.shell-sidebar-collapsed .shell-top-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  border-radius: 16px;
+}
+.shell-sidebar-collapsed .shell-top-tab,
+.shell-sidebar-collapsed .shell-top-tab.is-active {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding-inline: 0;
+  gap: 0;
+  border-radius: 12px;
+}
+.shell-sidebar-collapsed .shell-top-tab > span { display: none; }
+.shell-sidebar-collapsed .shell-new-conversation {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding-inline: 0;
+  gap: 0;
+  justify-content: center;
+}
+.shell-sidebar-collapsed .shell-new-conversation > span,
+.shell-sidebar-collapsed .shell-navigation-label,
+.shell-sidebar-collapsed .shell-navigation-link > span,
+.shell-sidebar-collapsed .shell-more-chevron,
+.shell-sidebar-collapsed > div > .shell-session-panel,
+.shell-sidebar-collapsed .sidebar-resize-handle,
+.shell-sidebar-collapsed .shell-account-profile-text,
+.shell-sidebar-collapsed .shell-account-profile-chevron { display: none; }
+.shell-sidebar-collapsed .shell-navigation {
+  padding: 6px 4px;
+  gap: 4px;
+}
+.shell-sidebar-collapsed .shell-navigation-link {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  justify-content: center;
+  padding-inline: 0;
+  gap: 0;
+}
+.shell-sidebar-collapsed .shell-account {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 4px 2px;
+}
+.shell-sidebar-collapsed .shell-account-card {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border-radius: 9999px;
+}
+.shell-sidebar-collapsed .shell-account-actions {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }

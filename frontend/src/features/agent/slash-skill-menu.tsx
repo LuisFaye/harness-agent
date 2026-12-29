@@ -212,7 +212,7 @@ export function SlashSkillMenu({
       id="composer-skills"
       ref={listRef}
       aria-label="可选技能"
-      className="liquid-glass absolute inset-x-0 bottom-full z-20 mb-2 max-h-52 overflow-y-auto rounded-xl p-1.5"
+      className="liquid-glass absolute inset-x-0 bottom-full z-20 mb-2 max-h-56 overflow-y-auto rounded-2xl p-1.5"
       role="listbox"
     >
       {isLoading ? (
@@ -229,9 +229,9 @@ export function SlashSkillMenu({
           id={`composer-skill-${index}`}
           aria-selected={index === highlightedIndex}
           className={cn(
-            "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors",
+            "flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            index === highlightedIndex ? "bg-muted text-foreground" : "hover:bg-muted/60",
+            index === highlightedIndex ? "bg-muted text-foreground" : "hover:bg-muted/65",
           )}
           key={item.name}
           onClick={() => onSelect(item.insertText)}

@@ -186,7 +186,7 @@ export function AgentProgress({
                   {isRunning ? (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full border border-border bg-muted/35"
+                      className="pointer-events-none absolute inset-0 rounded-full border border-border bg-card shadow-2xs dark:bg-[#2c2c2c]"
                     />
                   ) : null}
                   <AgentProgressStepIcon

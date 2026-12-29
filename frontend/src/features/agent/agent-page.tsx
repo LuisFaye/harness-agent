@@ -1,13 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  MessageSquareText,
+  Bot,
+  ChevronRight,
+  FileCode2,
+  Folder,
+  Maximize2,
+  Minimize2,
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { SidebarSessionPortals } from "@/components/layout/sidebar-session-slot";
@@ -33,6 +38,11 @@ import { TaskPlanPanel } from "./task-plan-panel";
 import { useAgentWorkspace } from "./use-agent-workspace";
 import { useSessionTask } from "./use-session-task";
 
+const RIGHT_PANEL_WIDTH_KEY = "harness-agent-right-panel-width";
+const DEFAULT_RIGHT_PANEL_WIDTH = 396;
+const MIN_RIGHT_PANEL_WIDTH = 300;
+const MAX_RIGHT_PANEL_WIDTH = 580;
+
 export function AgentPage() {
   const { user } = useAuth();
   const userId = user!.id;
@@ -44,11 +54,30 @@ export function AgentPage() {
   const [sessionKeyword, setSessionKeyword] = useState("");
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedMemberRunId, setSelectedMemberRunId] = useState<string | null>(null);
+  const [rightPanelTab, setRightPanelTab] = useState<"artifacts" | "member">("artifacts");
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(() => {
+    try {
+      const stored = Number(window.localStorage.getItem(RIGHT_PANEL_WIDTH_KEY));
+      if (Number.isFinite(stored) && stored >= MIN_RIGHT_PANEL_WIDTH && stored <= MAX_RIGHT_PANEL_WIDTH) {
+        return stored;
+      }
+    } catch {
+      // 忽略存储异常
+    }
+    return DEFAULT_RIGHT_PANEL_WIDTH;
+  });
+  const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
+  const [isResizingPanel, setIsResizingPanel] = useState(false);
+
   const [favoriteSessionIds, setFavoriteSessionIds] = useState<string[]>(
     () => readFavoriteSessionIds(userId),
   );
   useEffect(() => setFavoriteSessionIds(readFavoriteSessionIds(userId)), [userId]);
-  useEffect(() => setSelectedMemberRunId(null), [sessionId]);
+  useEffect(() => {
+    setSelectedMemberRunId(null);
+    setRightPanelTab("artifacts");
+  }, [sessionId]);
+
   const capabilitiesQuery = useQuery({
     queryKey: ["runtime-capabilities"],
     queryFn: getRuntimeCapabilities,
@@ -69,6 +98,7 @@ export function AgentPage() {
   useEffect(() => {
     if (finishedRun && trackedId) void sessionTask.refresh();
   }, [sessionId, finishedRun, trackedId]);
+
   const bound = tracked?.attachment_ids ?? [];
   const uploaded = workspace.pendingAttachments?.flatMap((x) => x.attachment && !x.error ? [x.attachment.id] : []) ?? [];
   const replacement = uploaded.length === 1 && bound.length === 2 ? [bound[0]!, uploaded[0]!] : uploaded;
@@ -98,6 +128,7 @@ export function AgentPage() {
   const resumeTaskHint = monthly
     ? "在输入框按 A、B 顺序上传两份表格。已绑定时只上传一份会替换 B 期。"
     : "已完成分支证据已保留，将继续剩余或已变更步骤。";
+
   const activeSession = workspace.sessions.find((item) => item.session_id === sessionId);
   const isEmptyWelcome = !workspace.messagesLoading
     && !workspace.detailError
@@ -105,7 +136,49 @@ export function AgentPage() {
     && !workspace.projection
     && !sessionTask.activeTask;
   const sessionTitle = activeSession?.title || workspace.optimisticTitle || "新对话";
-  const showInspector = inspectorOpen && !isEmptyWelcome && !selectedMemberRunId;
+
+  const hasMemberDetail = Boolean(selectedMemberRunId && tracked);
+  const hasArtifacts = workspace.artifacts.length > 0;
+  const showRightPanel = !isEmptyWelcome && (hasMemberDetail || (inspectorOpen && hasArtifacts));
+  const activeRightTab = hasMemberDetail && (rightPanelTab === "member" || !hasArtifacts)
+    ? "member"
+    : "artifacts";
+  const effectivePanelWidth = rightPanelExpanded ? MAX_RIGHT_PANEL_WIDTH : rightPanelWidth;
+
+  function startResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = effectivePanelWidth;
+    setIsResizingPanel(true);
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const delta = startX - moveEvent.clientX;
+      const next = Math.max(MIN_RIGHT_PANEL_WIDTH, Math.min(MAX_RIGHT_PANEL_WIDTH, startWidth + delta));
+      setRightPanelExpanded(false);
+      setRightPanelWidth(next);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      const delta = startX - upEvent.clientX;
+      const finalWidth = Math.max(MIN_RIGHT_PANEL_WIDTH, Math.min(MAX_RIGHT_PANEL_WIDTH, startWidth + delta));
+      setIsResizingPanel(false);
+      try {
+        window.localStorage.setItem(RIGHT_PANEL_WIDTH_KEY, String(Math.round(finalWidth)));
+      } catch {
+        // 忽略存储异常
+      }
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }
+
+  function closeRightPanel() {
+    setInspectorOpen(false);
+    setSelectedMemberRunId(null);
+  }
 
   const handleCompletionView = () => {
     const targetSessionId = workspace.completionNotice?.sessionId;
@@ -169,7 +242,10 @@ export function AgentPage() {
   return (
     <section
       aria-labelledby="agent-page-title"
-      className="conversation-workspace flex h-full min-h-0 flex-col"
+      className={cn(
+        "conversation-workspace flex h-full min-h-0 flex-col",
+        isResizingPanel && "select-none",
+      )}
     >
       <SidebarSessionPortals
         render={() => (
@@ -202,12 +278,18 @@ export function AgentPage() {
           onView={handleCompletionView}
         />
       ) : null}
-      <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent">
-        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-transparent">
-          <header className="conversation-header sticky top-0 z-20 flex min-h-13 shrink-0 items-center gap-2.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <MessageSquareText aria-hidden="true" className="hidden size-4 shrink-0 text-muted-foreground lg:block" />
-              <h1 className="truncate text-[14.5px] font-semibold tracking-tight text-foreground" id="agent-page-title">
+
+      <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+        {/* 中间悬浮对话岛（BoardUI 无框极简 rounded-3xl chat island） */}
+        <div className="workspace-stage flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-(--chat-island) lg:rounded-3xl">
+          <header className="conversation-header sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2.5">
+            <nav aria-label="聊天位置" className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+              <span className="hidden items-center gap-1.5 text-muted-foreground lg:inline-flex">
+                <Folder aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
+                <span>智能工作台</span>
+                <ChevronRight aria-hidden="true" className="size-3.5 opacity-50" />
+              </span>
+              <h1 className="truncate text-[13px] font-medium tracking-tight text-foreground" id="agent-page-title">
                 {sessionTitle}
               </h1>
               {capabilities && capabilities.status !== "collaboration_ready" ? (
@@ -216,7 +298,7 @@ export function AgentPage() {
                     "hidden shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium sm:inline-flex",
                     capabilities.status === "legacy_backend"
                       ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                      : "border-border bg-muted text-muted-foreground",
+                      : "border-border bg-card text-muted-foreground",
                   )}
                   title={capabilities.status_message}
                 >
@@ -225,17 +307,18 @@ export function AgentPage() {
               ) : null}
               {workspace.isRunning ? (
                 <p
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
                   role="status"
                 >
                   <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-primary" />
-                  {workspace.isStopping ? "正在停止任务…" : "正在处理"}
+                  {workspace.isStopping ? "正在停止…" : "运行中"}
                 </p>
               ) : null}
-            </div>
-            <div className="flex items-center gap-1">
+            </nav>
+
+            <div className="flex shrink-0 items-center gap-1">
               {isEmptyWelcome && capabilities?.status === "collaboration_ready" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-[11.5px] text-muted-foreground" title={capabilities.status_message}>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] text-muted-foreground" title={capabilities.status_message}>
                   <span className="size-1.5 rounded-full bg-emerald-500" />
                   多智能体协作可用
                 </span>
@@ -249,22 +332,29 @@ export function AgentPage() {
                   title={sessionTitle}
                 />
               ) : null}
-              {!isEmptyWelcome && workspace.artifacts.length > 0 ? (
+              {!isEmptyWelcome && hasArtifacts ? (
                 <Button
-                  aria-expanded={inspectorOpen}
-                  aria-label={inspectorOpen ? "收起产物栏" : "展开产物栏"}
+                  aria-expanded={showRightPanel && activeRightTab === "artifacts"}
+                  aria-label={showRightPanel && activeRightTab === "artifacts" ? "收起产物栏" : "展开产物栏"}
                   className={cn(
-                    "inline-flex h-7.5 gap-1.5 rounded-lg px-2.5 text-xs",
-                    inspectorOpen && "border-input bg-muted text-foreground",
+                    "inline-flex h-7.5 gap-1.5 rounded-full px-2.5 text-xs",
+                    showRightPanel && activeRightTab === "artifacts" && "border-input bg-card text-foreground shadow-2xs",
                   )}
-                  onClick={() => setInspectorOpen((value) => !value)}
+                  onClick={() => {
+                    if (showRightPanel && activeRightTab === "artifacts") {
+                      closeRightPanel();
+                    } else {
+                      setRightPanelTab("artifacts");
+                      setInspectorOpen(true);
+                    }
+                  }}
                   size="sm"
-                  title={inspectorOpen ? "收起产物栏" : "展开产物栏"}
-                  variant={inspectorOpen ? "outline" : "ghost"}
+                  title={showRightPanel && activeRightTab === "artifacts" ? "收起产物栏" : "展开产物栏"}
+                  variant={showRightPanel && activeRightTab === "artifacts" ? "outline" : "ghost"}
                 >
-                  {inspectorOpen ? <PanelRightClose aria-hidden="true" className="size-3.5" /> : <PanelRightOpen aria-hidden="true" className="size-3.5" />}
+                  {showRightPanel ? <PanelRightClose aria-hidden="true" className="size-3.5" /> : <PanelRightOpen aria-hidden="true" className="size-3.5" />}
                   <span className="hidden sm:inline">产物</span>
-                  <span className="rounded bg-muted px-1.5 py-0.2 font-mono text-[10.5px] font-semibold text-foreground tabular-nums">
+                  <span className="rounded-full bg-foreground/[0.07] px-1.5 py-0.2 font-mono text-[10.5px] font-semibold text-foreground tabular-nums">
                     {workspace.artifacts.length}
                   </span>
                 </Button>
@@ -309,8 +399,9 @@ export function AgentPage() {
                     onCancelQueued={sessionTask.cancelQueued}
                     onDecideConfirmation={sessionTask.decideConfirmation}
                     onInspectMember={(memberRunId) => {
-                      setInspectorOpen(false);
                       setSelectedMemberRunId(memberRunId);
+                      setRightPanelTab("member");
+                      setInspectorOpen(true);
                     }}
                     onPauseTask={sessionTask.pauseTask}
                     onQueue={sessionTask.queue}
@@ -351,65 +442,128 @@ export function AgentPage() {
           )}
         </div>
 
-        {selectedMemberRunId && tracked ? (
-          <MemberDetailDrawer
-            canCancel={Boolean(tracked.allowed_actions?.includes("cancel_member"))}
-            cancelling={sessionTask.pendingAction}
-            memberRunId={selectedMemberRunId}
-            onCancelMember={sessionTask.cancelMember}
-            onClose={() => setSelectedMemberRunId(null)}
-            taskId={tracked.task_id}
-          />
-        ) : showInspector ? (
-          <LiveInspectorDrawer
-            artifacts={workspace.artifacts}
-            onClose={() => setInspectorOpen(false)}
-          />
+        {/* BoardUI 20px 可拖拽调宽分隔条（lg+ 桌面端） */}
+        {showRightPanel ? (
+          <div
+            aria-label="调整面板大小"
+            aria-orientation="vertical"
+            className="group/resizer hidden w-4 shrink-0 cursor-col-resize items-center justify-center lg:flex"
+            onPointerDown={startResize}
+            role="separator"
+            title="拖拽调整右侧面板宽度"
+          >
+            <span
+              className={cn(
+                "h-10 w-1 rounded-full bg-border transition-all duration-150 group-hover/resizer:h-16 group-hover/resizer:bg-primary/65",
+                isResizingPanel && "h-20 bg-primary",
+              )}
+            />
+          </div>
+        ) : null}
+
+        {/* BoardUI 悬浮右侧边栏（桌面端无框分栏工具条 + rounded-3xl 内容岛，移动端抽屉） */}
+        {showRightPanel ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-30 bg-black/25 backdrop-blur-xs lg:hidden"
+              onClick={closeRightPanel}
+            />
+            <div
+              className="fixed inset-y-2 right-2 z-40 flex h-[calc(100dvh-16px)] w-[min(92vw,380px)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border bg-(--chat-island) shadow-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:h-full lg:w-(--right-panel-w) lg:rounded-none lg:border-0 lg:bg-transparent lg:shadow-none"
+              style={{ ["--right-panel-w" as string]: `${effectivePanelWidth}px` }}
+            >
+              <div className="flex h-full min-h-0 flex-col">
+                {/* BoardUI 顶部柔和点睛胶囊切换条 + 极简右侧操作按钮 */}
+                <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 lg:border-b-0 lg:px-1 lg:pb-2">
+                  <div className="flex items-center gap-1" role="tablist" aria-label="右侧面板视图">
+                    {hasArtifacts ? (
+                      <button
+                        aria-selected={activeRightTab === "artifacts"}
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-160",
+                          activeRightTab === "artifacts"
+                            ? "bg-primary-soft font-semibold text-primary"
+                            : "text-muted-foreground hover:bg-muted/75 hover:text-foreground",
+                        )}
+                        onClick={() => setRightPanelTab("artifacts")}
+                        role="tab"
+                        type="button"
+                      >
+                        <FileCode2 aria-hidden="true" className="size-3.5" />
+                        <span>产物</span>
+                        <span className="font-mono text-[10.5px] opacity-80 tabular-nums">{workspace.artifacts.length}</span>
+                      </button>
+                    ) : null}
+                    {hasMemberDetail ? (
+                      <button
+                        aria-selected={activeRightTab === "member"}
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-160",
+                          activeRightTab === "member"
+                            ? "bg-primary-soft font-semibold text-primary"
+                            : "text-muted-foreground hover:bg-muted/75 hover:text-foreground",
+                        )}
+                        onClick={() => setRightPanelTab("member")}
+                        role="tab"
+                        type="button"
+                      >
+                        <Bot aria-hidden="true" className="size-3.5" />
+                        <span>成员依据</span>
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-0.5 text-muted-foreground">
+                    <Button
+                      aria-label={rightPanelExpanded ? "还原面板宽度" : "加宽面板"}
+                      className="hidden rounded-lg hover:text-foreground lg:inline-flex"
+                      onClick={() => setRightPanelExpanded((v) => !v)}
+                      size="icon-xs"
+                      title={rightPanelExpanded ? "还原宽度" : "加宽面板"}
+                      variant="ghost"
+                    >
+                      {rightPanelExpanded ? <Minimize2 aria-hidden="true" className="size-3.5" /> : <Maximize2 aria-hidden="true" className="size-3.5" />}
+                    </Button>
+                    <Button
+                      aria-label={activeRightTab === "member" ? "关闭成员详情" : "关闭产物面板"}
+                      className="rounded-lg hover:text-foreground"
+                      onClick={closeRightPanel}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <X aria-hidden="true" className="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-hidden lg:rounded-3xl lg:bg-(--chat-island)">
+                  {activeRightTab === "member" && selectedMemberRunId && tracked ? (
+                    <MemberDetailDrawer
+                      canCancel={Boolean(tracked.allowed_actions?.includes("cancel_member"))}
+                      cancelling={sessionTask.pendingAction}
+                      embedded
+                      memberRunId={selectedMemberRunId}
+                      onCancelMember={sessionTask.cancelMember}
+                      onClose={closeRightPanel}
+                      taskId={tracked.task_id}
+                    />
+                  ) : (
+                    <aside aria-label="会话产物" className="flex h-full flex-col overflow-hidden">
+                      <ul className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
+                        {workspace.artifacts.map((artifact: Artifact) => (
+                          <ArtifactCard artifact={artifact} key={artifact.artifact_id} />
+                        ))}
+                      </ul>
+                    </aside>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
         ) : null}
       </div>
     </section>
-  );
-}
-
-function LiveInspectorDrawer({
-  artifacts,
-  onClose,
-}: {
-  artifacts: Artifact[];
-  onClose: () => void;
-}) {
-  return (
-    <>
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-30 bg-black/25 backdrop-blur-xs lg:hidden"
-        onClick={onClose}
-      />
-      <aside
-        aria-label="会话产物"
-        className="fixed inset-y-0 right-0 z-40 flex h-full w-[min(92vw,340px)] shrink-0 flex-col border-l border-border bg-card shadow-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:w-[308px] lg:bg-sidebar/40 lg:shadow-none"
-      >
-        <div className="flex min-h-13 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-          <div className="flex items-center gap-2">
-            <strong className="text-[13px] font-semibold tracking-tight text-foreground">
-              会话产物
-            </strong>
-            <span className="rounded-md border border-border bg-card px-1.5 py-0.2 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
-              {artifacts.length}
-            </span>
-          </div>
-          <Button aria-label="关闭产物面板" onClick={onClose} size="icon-xs" variant="ghost">
-            <X aria-hidden="true" className="size-3.5" />
-          </Button>
-        </div>
-
-        <ul className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
-          {artifacts.map((artifact) => (
-            <ArtifactCard artifact={artifact} key={artifact.artifact_id} />
-          ))}
-        </ul>
-      </aside>
-    </>
   );
 }
 

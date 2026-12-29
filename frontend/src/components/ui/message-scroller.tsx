@@ -89,7 +89,7 @@ export function MessageScrollerButton({
   return (
     <MessageScrollerPrimitive.Button
       className={cn(
-        "liquid-glass-pill absolute bottom-4 left-1/2 z-10 size-9 -translate-x-1/2 rounded-full text-foreground/80 shadow-md transition-[transform,opacity,color,box-shadow] duration-200 hover:-translate-y-0.5 hover:text-primary hover:shadow-lg",
+        "liquid-glass-pill absolute bottom-4 left-1/2 z-10 size-8.5 -translate-x-1/2 rounded-full text-muted-foreground shadow-md transition-[transform,opacity,color,box-shadow] duration-200 hover:-translate-y-0.5 hover:text-foreground hover:shadow-lg",
         "data-[active=false]:pointer-events-none data-[active=false]:translate-y-full data-[active=false]:scale-95 data-[active=false]:opacity-0",
         className,
       )}

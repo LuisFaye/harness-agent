@@ -1,8 +1,6 @@
 import { ArrowUpRight, CalendarDays, ChartColumn, Files, FolderCode } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AgentMark } from "@/components/layout/agent-mark";
-
 const welcomeSuggestions = [
   {
     icon: Files,
@@ -48,15 +46,12 @@ export function ConversationWelcome({
 }) {
   return (
     <div className="conversation-welcome mx-auto my-auto w-full max-w-(--conversation-width) px-4 py-8 sm:px-6">
-      <div className="animate-ui-enter mb-7 flex flex-col items-center text-center">
-        <span className="mb-4 grid size-11 place-items-center rounded-2xl border border-border bg-muted/50 shadow-2xs">
-          <AgentMark className="size-7 rounded-[7px]" />
-        </span>
-        <h2 className="text-[clamp(22px,3.2vw,28px)] font-semibold tracking-[-0.03em] text-foreground">
+      <div className="animate-ui-enter mb-6 text-center">
+        <h2 className="text-[clamp(22px,3vw,26px)] font-semibold tracking-[-0.03em] text-foreground">
           {timeGreeting()}，今天想做点什么？
         </h2>
-        <p className="mt-1.5 text-[13.5px] text-muted-foreground">
-          输入任务目标，或从下方场景快速起草，支持附件解析与多智能体协作
+        <p className="mt-1.5 text-[13px] text-muted-foreground">
+          输入任务目标或点选下方场景，支持附件解析与多智能体协作
         </p>
       </div>
 
@@ -69,24 +64,24 @@ export function ConversationWelcome({
       >
         {welcomeSuggestions.map(({ icon: Icon, ...item }, index) => (
           <button
-            className="welcome-card animate-ui-enter group flex flex-col items-start rounded-xl p-3.5 text-left"
+            className="welcome-card animate-ui-enter group flex flex-col items-start rounded-2xl p-3.5 text-left"
             key={item.title}
             onClick={() => onSelect(item.prompt)}
-            style={{ animationDelay: `${60 + index * 45}ms` }}
+            style={{ animationDelay: `${50 + index * 40}ms` }}
             title="填入输入框，编辑后发送"
             type="button"
           >
             <span className="mb-2.5 flex w-full items-center justify-between">
-              <span className="grid size-7.5 place-items-center rounded-lg border border-border bg-muted/60 text-foreground/80 transition-colors group-hover:border-input group-hover:bg-card group-hover:text-foreground">
-                <Icon aria-hidden="true" className="size-4" />
+              <span className="grid size-7 place-items-center rounded-xl bg-muted/80 text-muted-foreground transition-colors group-hover:bg-primary-soft group-hover:text-primary">
+                <Icon aria-hidden="true" className="size-3.5" />
               </span>
               <ArrowUpRight
                 aria-hidden="true"
-                className="size-3.5 text-muted-foreground/45 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+                className="size-3.5 text-muted-foreground/40 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
               />
             </span>
             <strong className="text-[13px] font-semibold tracking-tight text-foreground">{item.title}</strong>
-            <span className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-muted-foreground">{item.description}</span>
+            <span className="mt-0.5 line-clamp-1 text-[11.5px] text-muted-foreground">{item.description}</span>
           </button>
         ))}
       </div>

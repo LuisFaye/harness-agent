@@ -1,4 +1,4 @@
-import { Check, Palette } from "lucide-react";
+import { Check, Palette, RotateCcw } from "lucide-react";
 
 import {
   ACCENT_PRESETS,
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 /**
  * 配色与思考动效偏好弹出面板（灵感来自 BoardUI 主题色切换器 + AgentThinking 变体预览）。
  */
-export function AppearancePopover() {
+export function AppearancePopover({ collapsed = false }: { collapsed?: boolean }) {
   const { accent, setAccent, thinkingVariant, setThinkingVariant } = useTheme();
 
   return (
@@ -42,14 +42,29 @@ export function AppearancePopover() {
         </span>
       </PopoverTrigger>
       <PopoverContent
-        align="start"
-        className="liquid-glass w-72 rounded-xl p-3.5"
-        side="top"
-        sideOffset={8}
+        align={collapsed ? "end" : "start"}
+        className="liquid-glass w-74 rounded-2xl p-3.5"
+        side={collapsed ? "right" : "top"}
+        sideOffset={collapsed ? 10 : 8}
       >
         <div className="space-y-3.5">
           <div>
-            <p className="text-xs font-semibold text-foreground">主题强调色</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-foreground">主题强调色</p>
+              {accent !== "cobalt" || thinkingVariant !== "wave" ? (
+                <button
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  onClick={() => {
+                    setAccent("cobalt");
+                    setThinkingVariant("wave");
+                  }}
+                  type="button"
+                >
+                  <RotateCcw aria-hidden="true" className="size-3" />
+                  重置
+                </button>
+              ) : null}
+            </div>
             <div className="mt-2 grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="选择主题强调色">
               {ACCENT_PRESETS.map((preset) => {
                 const selected = accent === preset.id;
@@ -58,7 +73,7 @@ export function AppearancePopover() {
                     aria-checked={selected}
                     aria-label={preset.label}
                     className={cn(
-                      "flex flex-col items-center gap-1 rounded-lg p-1.5 transition-colors hover:bg-muted",
+                      "flex flex-col items-center gap-1 rounded-xl p-1.5 transition-colors hover:bg-muted/75",
                       selected && "bg-muted",
                     )}
                     key={preset.id}
@@ -69,13 +84,17 @@ export function AppearancePopover() {
                   >
                     <span
                       className={cn(
-                        "grid size-5 place-items-center rounded-full border border-black/10 transition-transform dark:border-white/15",
-                        selected && "scale-110 ring-2 ring-foreground/30 ring-offset-1 ring-offset-popover",
+                        "grid size-5.5 place-items-center rounded-full transition-transform duration-150",
+                        selected && "scale-110 ring-2 ring-foreground/28 ring-offset-2 ring-offset-popover",
                       )}
-                      style={{ backgroundColor: preset.swatch }}
+                      style={{
+                        backgroundImage: `radial-gradient(circle at 32% 28%, color-mix(in srgb, ${preset.swatch} 68%, white 32%), ${preset.swatch} 62%, color-mix(in srgb, ${preset.swatch} 78%, black 22%))`,
+                        boxShadow:
+                          "inset 0 1px 1.5px rgba(255,255,255,0.42), inset 0 -1px 2px rgba(0,0,0,0.22), 0 1px 2px rgba(0,0,0,0.12)",
+                      }}
                     >
                       {selected ? (
-                        <Check aria-hidden="true" className="size-3 text-white stroke-[2.5]" />
+                        <Check aria-hidden="true" className="size-3 text-white stroke-[2.6] drop-shadow-2xs" />
                       ) : null}
                     </span>
                     <span className="text-[10px] text-muted-foreground">{preset.label}</span>

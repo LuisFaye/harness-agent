@@ -1582,7 +1582,8 @@ class TeamCollaborationRunner:
     def _resolved_model_factory(self) -> ModelFactory:
         if self.model_factory is not None:
             return self.model_factory
-        return _default_model_factory(self.settings)
+        # 协作成员同样按当前配置选模型，避免设置页保存后仍打到启动时的旧模型。
+        return _default_model_factory()
 
     def run_task(
         self,

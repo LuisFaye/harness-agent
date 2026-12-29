@@ -1,5 +1,4 @@
 import {
-  Check,
   ChevronDown,
   Shield,
   ShieldAlert,
@@ -22,8 +21,7 @@ export interface PermissionModeOption {
   label: string;
   description: string;
   icon: LucideIcon;
-  triggerClassName: string;
-  badgeClassName: string;
+  dotClassName: string;
 }
 
 export const PERMISSION_MODE_OPTIONS: readonly PermissionModeOption[] = [
@@ -32,24 +30,21 @@ export const PERMISSION_MODE_OPTIONS: readonly PermissionModeOption[] = [
     label: "默认确认",
     description: "写文件、Shell、浏览器与数据库写入每次执行前询问确认",
     icon: ShieldCheck,
-    triggerClassName: "text-muted-foreground hover:bg-muted hover:text-foreground",
-    badgeClassName: "bg-muted text-muted-foreground",
+    dotClassName: "bg-muted-foreground/50",
   },
   {
     value: "auto_edit",
     label: "工作区自动",
     description: "自动放行文件、产物、Git 与浏览器操作；Shell 与数据库写入仍需确认",
     icon: Shield,
-    triggerClassName: "bg-primary-soft text-primary hover:bg-primary/15",
-    badgeClassName: "bg-primary-soft text-primary",
+    dotClassName: "bg-primary",
   },
   {
     value: "full_access",
     label: "完全自动",
     description: "当前所有已授权工具自动执行，无需逐次确认（仍受权限与沙箱约束）",
     icon: ShieldAlert,
-    triggerClassName: "bg-amber-500/12 text-amber-700 hover:bg-amber-500/18 dark:text-amber-300",
-    badgeClassName: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+    dotClassName: "bg-foreground",
   },
 ] as const;
 
@@ -75,28 +70,31 @@ export function PermissionModeSelector({
         render={
           <Button
             aria-label={`执行权限模式：${current.label}`}
-            className={cn(
-              "h-8 gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors",
-              current.triggerClassName,
-            )}
+            className="h-[26px] gap-1.5 rounded-full px-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.07]"
             disabled={disabled}
             title={`执行权限：${current.label} — ${current.description}`}
             type="button"
             variant="ghost"
           >
-            <CurrentIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span>{current.label}</span>
-            <ChevronDown aria-hidden="true" className="size-3 shrink-0 opacity-65" />
+            <CurrentIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
+            <span className={cn(value !== "ask" && "text-foreground")}>{current.label}</span>
+            {value !== "ask" ? (
+              <span
+                aria-hidden="true"
+                className={cn("size-1.5 shrink-0 rounded-full", current.dotClassName)}
+              />
+            ) : null}
+            <ChevronDown aria-hidden="true" className="size-3 shrink-0 opacity-60" />
           </Button>
         }
       />
       <PopoverContent
         align="start"
-        className="liquid-glass w-76 max-w-[calc(100vw-20px)] rounded-xl p-1.5"
+        className="liquid-glass w-76 max-w-[calc(100vw-20px)] rounded-2xl p-1.5"
         side="top"
         sideOffset={8}
       >
-        <div className="px-2 pt-1 pb-1.5">
+        <div className="px-2.5 pt-1.5 pb-1.5">
           <p className="text-xs font-semibold text-foreground">工具执行权限</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             控制高风险工具是否需要每次手动确认
@@ -110,10 +108,10 @@ export function PermissionModeSelector({
               <button
                 aria-checked={selected}
                 className={cn(
-                  "flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors",
+                  "flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors",
                   selected
                     ? "bg-muted text-foreground"
-                    : "text-foreground/85 hover:bg-muted/60",
+                    : "text-foreground/85 hover:bg-muted/55",
                 )}
                 key={option.value}
                 onClick={() => {
@@ -123,22 +121,24 @@ export function PermissionModeSelector({
                 role="radio"
                 type="button"
               >
-                <span
-                  className={cn(
-                    "mt-0.5 grid size-6 shrink-0 place-items-center rounded-md",
-                    option.badgeClassName,
-                  )}
-                >
+                <span className="relative mt-0.5 grid size-6.5 shrink-0 place-items-center rounded-lg border border-border bg-card text-foreground/80">
                   <Icon aria-hidden="true" className="size-3.5" />
+                  {option.value !== "ask" ? (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "absolute -top-0.5 -right-0.5 size-1.5 rounded-full ring-2 ring-popover",
+                        option.dotClassName,
+                      )}
+                    />
+                  ) : null}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium">{option.label}</span>
-                    {selected ? (
-                      <Check aria-hidden="true" className="size-3.5 shrink-0 text-foreground" />
-                    ) : null}
+                    <span className="text-xs font-medium text-foreground">{option.label}</span>
+                    <span aria-hidden="true" className="bui-radio-dot" data-checked={selected} />
                   </span>
-                  <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">
+                  <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
                     {option.description}
                   </span>
                 </span>

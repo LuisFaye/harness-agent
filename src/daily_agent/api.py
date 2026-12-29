@@ -391,7 +391,7 @@ def create_app(
         collaboration_flags=collaboration_flags,
     )
     from daily_agent.chat_runtime import model_pool
-    from daily_agent.config import load_config_file
+    from daily_agent.config import load_config_file, load_settings
 
     if isinstance(ask_service, AskService):
         ask_service.runtime = (resolved_project_store, attachment_service, governance_manager, app_context.settings)
@@ -404,7 +404,10 @@ def create_app(
         )
 
     def vision_available():
-        return any(m.supports_vision for m in model_pool(app_context.settings, load_config_file().get("model", {})).models)
+        return any(
+            m.supports_vision
+            for m in model_pool(load_settings(paths=app_context.paths), load_config_file(paths=app_context.paths).get("model", {})).models
+        )
 
     automation_executor = _AutomationExecutor(
         automation_store=resolved_automation_store,

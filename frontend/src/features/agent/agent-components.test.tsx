@@ -526,6 +526,38 @@ describe("Agent 核心聊天组件", () => {
     expect(screen.queryByText("10月底川西彩林正盛，适宜出行。")).not.toBeInTheDocument();
   });
 
+  it("思考块展开和收起时保持稳定容器宽度，不出现外扩跳动", () => {
+    const { container } = render(
+      <ExecutionTimeline
+        active={false}
+        items={[{
+          key: "reasoning-width",
+          stage: "reasoning",
+          status: "success",
+          title: "分析",
+          summary: "已思考",
+          details: { reasoning_content: "这是一段较长的深度思考内容，用于验证收起和展开时容器宽度不会发生变化。" },
+        }]}
+      />,
+    );
+
+    const root = container.querySelector(".group\\/timeline");
+    const trigger = screen.getByRole("button", { name: /思考过程/ });
+
+    expect(root).toHaveClass("w-full", "max-w-[540px]");
+    expect(root).not.toHaveClass("w-fit", "max-w-full", "transition-all");
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(root).toHaveClass("w-full", "max-w-[540px]");
+    expect(root).not.toHaveClass("w-fit", "max-w-full", "transition-all");
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(root).toHaveClass("w-full", "max-w-[540px]");
+    expect(root).not.toHaveClass("w-fit", "max-w-full", "transition-all");
+  });
+
   it("Composer 底部权限按钮支持在默认确认、工作区自动和完全自动之间切换", () => {
     const onPermissionModeChange = vi.fn();
     renderComposer(

@@ -316,7 +316,7 @@ export function SessionPanel({
                             {isFavorite ? <span className="sr-only">本地收藏</span> : null}
                           </strong>
                           <time className={cn(
-                            "shrink-0 text-[10.5px] text-muted-foreground/75 tabular-nums",
+                            "shrink-0 rounded-[6px] bg-foreground/[0.055] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground tabular-nums transition-opacity duration-150 dark:bg-white/[0.07]",
                             onToggleFavorite && "group-hover/session:opacity-0",
                           )}>
                             {formatSessionTime(session.last_message_at)}
@@ -370,15 +370,24 @@ function formatSessionTime(value: string | null): string {
     return value;
   }
   const now = new Date();
-  const sameDay = date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-  if (sameDay) {
-    return new Intl.DateTimeFormat("zh-CN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(date);
+  const diffMs = now.getTime() - date.getTime();
+  if (diffMs >= 0) {
+    const diffMinutes = Math.floor(diffMs / 60_000);
+    if (diffMinutes < 2) {
+      return "现在";
+    }
+    if (diffMinutes < 60) {
+      return `${diffMinutes}m`;
+    }
+    const diffHours = Math.floor(diffMinutes / 60);
+    if (diffHours < 24 && date.getDate() === now.getDate()) {
+      return `${diffHours}h`;
+    }
+  }
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+  if (date.getTime() >= startOfYesterday && date.getTime() < startOfToday) {
+    return "昨天";
   }
   if (date.getFullYear() === now.getFullYear()) {
     return new Intl.DateTimeFormat("zh-CN", {

@@ -174,6 +174,17 @@ class OpenAICompatibleChat(OpenAIChat):
             metrics.provider_metrics = provider_metrics
         return metrics
 
+    def get_request_params(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """工具回合不强制 JSON mode，避免兼容服务把 tool call 写进 content。"""
+        params = super().get_request_params(*args, **kwargs)
+        tools = kwargs.get("tools")
+        if tools is None and len(args) >= 2:
+            tools = args[1]
+        if tools and "response_format" in params:
+            params = dict(params)
+            params.pop("response_format", None)
+        return params
+
     def get_function_calls_to_run(self, assistant_message, messages, functions=None):
         """参数有效后才交给 SDK 的执行/确认分支，避免空命令先要求用户授权。"""
         return validate_tool_calls(super().get_function_calls_to_run(

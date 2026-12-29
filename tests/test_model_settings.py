@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 from daily_agent.api import create_app
 from daily_agent.app_context import ApplicationContext
+from daily_agent.chat_runtime import ChatTurn
+from daily_agent.tool_governance import ToolGovernanceManager
 from daily_agent.config import (
     Settings,
     default_config_dict,
@@ -265,6 +267,46 @@ base_url = "https://model.example/v1"
     assert load_settings(paths=paths).model_api_key == ""
 
 
+def test_chat_turn_uses_saved_model_instead_of_startup_cache(tmp_path, monkeypatch):
+    paths = AppPaths.discover(data_dir=tmp_path)
+    paths.config_path.write_text(
+        """[model]
+provider = "openai_compatible"
+id = "deepseek-flash"
+api_key = "sk-test"
+base_url = "https://model.example/v1"
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SB_AGENT_CONFIG", str(paths.config_path))
+    startup_settings = load_settings(paths=paths)
+    service = ModelConfigService(
+        app_context=ApplicationContext.build(paths=paths),
+        model_tester=ModelConnectionTester(probe=lambda settings, timeout: None),
+    )
+
+    service.save_model_config(
+        provider="openai_compatible",
+        model_id="qwen4-35b",
+        api_key="",
+        base_url="https://model.example/v1",
+        clear_api_key=False,
+        agno_telemetry=False,
+        context_token_budget=4000,
+    )
+
+    turn = ChatTurn(
+        (None, None, ToolGovernanceManager(), startup_settings),
+        "user",
+        "session",
+        None,
+        [],
+    )
+
+    assert startup_settings.model_id == "deepseek-flash"
+    assert turn.router.default_model().model_id == "qwen4-35b"
+
+
 def test_model_connection_tester_uses_cache_and_force_refresh():
     calls = []
 
@@ -285,6 +327,27 @@ def test_openai_compatible_model_keeps_system_role_for_deepseek():
     model = build_model(_settings())
 
     assert model.role_map["system"] == "system"
+
+
+def test_openai_compatible_drops_json_mode_when_tools_are_present():
+    model = build_model(_settings())
+    tools = [{
+        "type": "function",
+        "function": {
+            "name": "web_fetch",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    }]
+
+    with_tools = model.get_request_params(
+        response_format={"type": "json_object"},
+        tools=tools,
+    )
+    without_tools = model.get_request_params(response_format={"type": "json_object"})
+
+    assert "response_format" not in with_tools
+    assert with_tools["tools"] == tools
+    assert without_tools["response_format"] == {"type": "json_object"}
 
 
 def test_fetch_available_models_parses_openai_compatible_response(monkeypatch):

@@ -140,6 +140,29 @@ describe("React 工作台基础壳层", () => {
     expect(screen.queryByRole("button", { name: "收起会话列表" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "打开会话列表" })).not.toBeInTheDocument();
   });
+
+  it("收起桌面侧栏后改为单列定高图标布局，不保留纵向挤压的 flex-1", async () => {
+    const { container } = render(<App />);
+
+    const collapseButton = await screen.findByRole("button", { name: "收起侧栏" });
+    fireEvent.click(collapseButton);
+
+    const sidebar = container.querySelector("aside.shell-sidebar-island");
+    expect(sidebar).toHaveClass("shell-sidebar-collapsed");
+    expect(screen.getByRole("button", { name: "展开侧栏" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开最近对话" })).toBeInTheDocument();
+
+    const topTabs = sidebar?.querySelector('[aria-label="工作区模块"]');
+    expect(topTabs).toHaveClass("flex-col");
+
+    const newConversationBtn = sidebar?.querySelector("button.shell-new-conversation");
+    expect(newConversationBtn).toHaveClass("flex-none", "w-full");
+    expect(newConversationBtn).not.toHaveClass("flex-1");
+
+    const accountBtn = sidebar?.querySelector("button.shell-account-card");
+    expect(accountBtn).toHaveClass("flex-none");
+    expect(accountBtn).not.toHaveClass("flex-1");
+  });
 });
 
 function createApiFetchMock() {

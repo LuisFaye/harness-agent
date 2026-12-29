@@ -93,7 +93,7 @@ export function ContextUsageDialog({
         render={
           <Button
             aria-label={triggerAriaLabel}
-            className="composer-context h-8 gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="composer-context h-[26px] gap-1.5 rounded-[40px] bg-muted/90 py-1 pr-2.5 pl-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground dark:bg-[#262626] dark:hover:bg-[#333333]"
             title={triggerAriaLabel}
             variant="ghost"
           >
@@ -105,8 +105,8 @@ export function ContextUsageDialog({
         }
       />
       <PopoverContent
-        align="start"
-        className="liquid-glass w-72 rounded-xl p-3.5"
+        align="end"
+        className="liquid-glass w-74 rounded-2xl p-3.5"
         side="top"
         sideOffset={8}
       >
@@ -212,7 +212,7 @@ function ContextRing({ percent }: { percent: number | null }) {
   return (
     <svg
       aria-hidden="true"
-      className="size-3.5 shrink-0 [&>circle]:fill-none"
+      className="size-4 shrink-0 [&>circle]:fill-none"
       viewBox="0 0 20 20"
     >
       <circle

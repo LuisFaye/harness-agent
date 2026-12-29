@@ -3,15 +3,14 @@
 }
 
 .conversation-header {
-  min-height: 52px;
-  padding-inline: clamp(14px, 2.2vw, 24px);
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--card) 88%, transparent);
+  min-height: 46px;
+  padding-inline: clamp(14px, 2vw, 20px);
+  background: color-mix(in srgb, var(--chat-island) 88%, transparent);
   backdrop-filter: blur(12px);
 }
 
 .welcome-canvas {
-  background: var(--card);
+  background: transparent;
 }
 
 .conversation-welcome {
@@ -31,39 +30,39 @@
 .conversation-composer form {
   position: relative;
   background: var(--card);
-  border-radius: 18px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
+  border: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+  box-shadow: var(--shadow-xs);
   transition:
     border-color 180ms var(--ease-spring),
     box-shadow 180ms var(--ease-spring),
+    border-radius 200ms var(--ease-spring),
     background-color 180ms ease;
 }
 
 .conversation-composer form:focus-within {
-  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
   box-shadow:
-    0 6px 24px -8px rgba(0, 0, 0, 0.09),
-    0 0 0 3px color-mix(in srgb, var(--primary) 13%, transparent);
+    0 6px 24px -8px rgba(0, 0, 0, 0.08),
+    0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
 }
 
 .dark .conversation-composer form {
-  background: #1e1e1e;
-  border-color: #2c2c2c;
-  box-shadow: 0 4px 18px -6px rgba(0, 0, 0, 0.55);
+  background: #262626;
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 2px 12px -4px rgba(0, 0, 0, 0.45);
 }
 
 .dark .conversation-composer form:focus-within {
-  border-color: color-mix(in srgb, var(--primary) 55%, #404040);
+  border-color: color-mix(in srgb, var(--primary) 60%, #404040);
   box-shadow:
-    0 8px 28px -8px rgba(0, 0, 0, 0.72),
-    0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+    0 8px 28px -8px rgba(0, 0, 0, 0.65),
+    0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
 .conversation-composer textarea {
   min-height: 36px;
-  font-size: 14.5px;
-  line-height: 1.58;
+  font-size: 14px;
+  line-height: 1.52;
 }
 
 .composer-attachments {
@@ -80,7 +79,7 @@
 }
 
 .conversation-composer.is-welcome { padding-bottom: 0; }
-.conversation-composer.is-welcome textarea { min-height: 58px; font-size: 15px; }
+.conversation-composer.is-welcome textarea { min-height: 36px; font-size: 14.5px; }
 
 .composer-context { margin-inline: 0; }
 .composer-footer { flex-wrap: wrap; }
@@ -104,9 +103,9 @@
 }
 
 .welcome-card {
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
   background: var(--card);
-  box-shadow: var(--shadow-2xs);
+  box-shadow: var(--shadow-card);
   transition:
     transform 180ms var(--ease-spring),
     border-color 160ms ease,
@@ -117,8 +116,17 @@
 .welcome-card:is(:hover, :focus-visible) {
   transform: translateY(-2px);
   border-color: var(--input);
-  background: var(--surface-subtle);
-  box-shadow: var(--shadow-card);
+  background: var(--card);
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.dark .welcome-card {
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.dark .welcome-card:is(:hover, :focus-visible) {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: #2c2c2c;
 }
 
 .welcome-card:active {
@@ -128,7 +136,7 @@
 @container (max-width: 620px) {
   .composer-shortcuts, .composer-context span { display: none; }
   .composer-context { padding-inline: 6px; }
-  .conversation-composer textarea { font-size: 15.5px; }
+  .conversation-composer textarea { font-size: 14px; }
 }
 
 @container (max-width: 310px) {
@@ -162,16 +170,20 @@
   padding: 6px 12px;
 }
 
-/* 用户消息气泡：BoardUI 纯中性灰/深碳气泡 */
+/* 用户消息气泡：BoardUI 纯白(浅色)/深碳(深色) 悬浮气泡 */
 .conversation-message.is-user > div:first-child {
-  border-radius: 16px 16px 4px 16px;
-  border: 1px solid var(--border);
-  background: var(--secondary);
-  box-shadow: none;
-  padding: 9px 14px;
-  font-size: 14.5px;
-  line-height: 1.62;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 4%, transparent);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  padding: 11px 14px;
+  font-size: 14px;
+  line-height: 1.56;
   color: var(--foreground);
+}
+.dark .conversation-message.is-user > div:first-child {
+  background: #262626;
+  border-color: rgba(255, 255, 255, 0.06);
 }
 
 /* 顶部思考条进入微动效 */
@@ -179,16 +191,28 @@
   animation: ui-fade-up 200ms var(--ease-spring) both;
 }
 
+/* BoardUI 回复底部反馈/操作栏：柔和填充圆角方砖，无边框，悬浮加深 */
 .conversation-actions {
   justify-content: flex-start;
-  gap: 2px;
+  gap: 6px;
   color: var(--muted-foreground);
 }
 
 .conversation-actions button {
-  min-width: 26px;
-  min-height: 26px;
-  border-radius: 7px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-spring);
+}
+.conversation-actions button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--muted) 72%, var(--foreground) 12%);
+  color: var(--foreground);
+}
+.conversation-actions button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .answer-activity {
@@ -266,14 +290,17 @@
 }
 
 .execution-panel {
+  height: var(--collapsible-panel-height);
   overflow: hidden;
-  transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
 }
 
 .execution-panel[data-starting-style],
 .execution-panel[data-ending-style] {
+  height: 0;
   opacity: 0;
-  transform: translateY(-3px);
 }
 
 .execution-thread {
@@ -362,15 +389,6 @@
 .conversation-composer.is-dock {
   position: relative;
   max-width: var(--conversation-width);
-}
-
-.conversation-composer.is-dock::before {
-  content: "";
-  position: absolute;
-  inset: -24px 0 auto 0;
-  height: 24px;
-  pointer-events: none;
-  background: linear-gradient(180deg, transparent 0%, var(--card) 100%);
 }
 
 .conversation-message {
