@@ -9,8 +9,9 @@ description = "A small Agno-powered general task agent with pluggable skills."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "agno==2.7.3",
+    "agno==3.3.6",
     "fastapi>=0.115.0",
+    "fastmcp>=4.0.0,<5",
     "httpx>=0.27.0",
     "jsonschema>=4.0.0",
     "mcp>=1.9.2",

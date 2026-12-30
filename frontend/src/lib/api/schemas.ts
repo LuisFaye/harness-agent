@@ -15,8 +15,16 @@ export const clientMessageSchema = z.object({
   created_at: z.string().nullable().optional(),
 });
 
+export const permissionModeSchema = z.enum(["ask", "auto_edit", "full_access"]);
+
 export const askRequestSchema = z.object({
   query: z.string().min(1),
+  client_request_id: z.string().min(1).optional(),
+  project_id: z.string().optional(),
+  task_id: z.string().optional(),
+  execution_preference: z.enum(["auto", "single", "team"]).optional(),
+  profile_id: z.string().optional(),
+  permission_mode: permissionModeSchema.optional(),
   user_id: z.string().min(1),
   session_id: z.string().min(1),
   client_messages: z.array(clientMessageSchema),
@@ -48,6 +56,8 @@ export const attachmentSchema = z.object({
   suffix: z.string(),
   parse_status: z.string(),
   parse_message: z.string(),
+  coverage_status: z.enum(["complete", "partial", "no_readable_text", "error"]).optional(),
+  coverage: jsonObjectSchema.optional(),
   created_at: z.string(),
   text_preview: z.string(),
   download_url: z.string(),
@@ -80,8 +90,18 @@ export const sessionDetailResponseSchema = z.object({
   context_observation: jsonObjectSchema.nullable(),
 });
 
+export const artifactValidationSchema = z.object({
+  openable: z.enum(["passed", "failed"]),
+  content_check: z.enum(["passed", "failed", "unverified"]),
+  layout_check: z.enum(["unchecked", "passed", "failed"]),
+  overall_status: z.enum(["verified", "warning", "failed"]),
+  diagnostics: z.array(z.string()).default([]),
+  metrics: jsonObjectSchema.optional(),
+});
+
 export const artifactSchema = z.object({
   artifact_id: z.string().min(32).max(32),
+  deliverable_id: z.string().nullish(),
   user_id: z.string().min(1),
   session_id: z.string().min(1),
   run_id: z.string().min(1),
@@ -97,6 +117,7 @@ export const artifactSchema = z.object({
   retained: z.boolean(),
   expires_at: nullableTimestampSchema,
   download_url: z.string().min(1),
+  validation: artifactValidationSchema.nullable().optional(),
 });
 
 export const artifactListResponseSchema = z.object({
@@ -186,6 +207,7 @@ export const runCancelResponseSchema = z.object({
   message: z.string(),
 });
 
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
 export type AskRequest = z.infer<typeof askRequestSchema>;
 export type SessionSummary = z.infer<typeof sessionSummarySchema>;
 export type SessionListResponse = z.infer<typeof sessionListResponseSchema>;

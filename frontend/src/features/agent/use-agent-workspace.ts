@@ -19,6 +19,7 @@ import {
 import type {
   AskRequest,
   ConversationMessage,
+  PermissionMode,
   SessionSummary,
 } from "@/lib/api/schemas";
 import {
@@ -53,6 +54,10 @@ export interface QueuedMessage {
 }
 
 interface SendOptions {
+  taskId?: string;
+  projectId?: string | null;
+  executionPreference?: "auto" | "single" | "team";
+  permissionMode?: PermissionMode;
   appendUserMessage?: boolean;
   suppressUserMessage?: boolean;
   attachmentIdsOverride?: string[];
@@ -66,6 +71,27 @@ interface LocalSessionEntry {
 }
 
 const SESSION_PAGE_SIZE = 30;
+const VALID_PERMISSION_MODES = new Set<PermissionMode>(["ask", "auto_edit", "full_access"]);
+
+function readStoredPermissionMode(userId: string): PermissionMode {
+  try {
+    const raw = window.localStorage.getItem(`sb-agent-permission-mode:v1:${userId}`);
+    if (raw && VALID_PERMISSION_MODES.has(raw as PermissionMode)) {
+      return raw as PermissionMode;
+    }
+  } catch {
+    // 忽略存储不可用
+  }
+  return "ask";
+}
+
+function writeStoredPermissionMode(userId: string, mode: PermissionMode): void {
+  try {
+    window.localStorage.setItem(`sb-agent-permission-mode:v1:${userId}`, mode);
+  } catch {
+    // 忽略存储不可用
+  }
+}
 
 export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
   const queryClient = useQueryClient();
@@ -81,6 +107,15 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
   } = useSessionAttachments(userId, sessionId);
   const [queuedMessages, setQueuedMessages] = useState<Map<string, QueuedMessage>>(new Map());
   const [timeFilter, setTimeFilter] = useState<SessionTimeFilter>("all");
+  const [executionPreference, setExecutionPreference] = useState<"auto" | "single" | "team">("auto");
+  const [permissionMode, setPermissionModeState] = useState<PermissionMode>(
+    () => readStoredPermissionMode(userId),
+  );
+  useEffect(() => setPermissionModeState(readStoredPermissionMode(userId)), [userId]);
+  const setPermissionMode = useCallback((mode: PermissionMode) => {
+    setPermissionModeState(mode);
+    writeStoredPermissionMode(userId, mode);
+  }, [userId]);
   const [isRunning, setIsRunning] = useState(false);
   const [localActiveSessions, setLocalActiveSessions] = useState<Map<string, LocalSessionEntry>>(new Map());
   const [completedSessionIds, setCompletedSessionIds] = useState<string[]>(
@@ -279,21 +314,33 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
       ...(sessionDetail?.messages ?? []),
       ...optimisticMessages.filter((message) => message.session_id === sessionId),
     ];
-    const request: AskRequest = options.requestOverride ?? {
-      query: normalizedQuery,
-      user_id: userId,
-      session_id: sessionId,
-      client_messages: history
-        .filter((message) => ["user", "assistant", "system"].includes(message.role))
-        .slice(-12)
-        .map((message) => ({
-          role: message.role as "user" | "assistant" | "system",
-          content: message.content,
-          created_at: message.created_at,
-        })),
-      attachment_ids: attachmentIds,
-      suppress_user_message: options.suppressUserMessage ?? false,
-    };
+    const effectivePreference = options.executionPreference ?? executionPreference;
+    const effectivePermissionMode = options.permissionMode ?? permissionMode;
+    const request: AskRequest = options.requestOverride
+      ? {
+          ...options.requestOverride,
+          permission_mode: effectivePermissionMode,
+        }
+      : {
+          query: normalizedQuery,
+          client_request_id: crypto.randomUUID(),
+          ...(options.taskId ? { task_id: options.taskId } : {}),
+          ...(options.projectId ? { project_id: options.projectId } : {}),
+          ...(effectivePreference !== "auto" ? { execution_preference: effectivePreference } : {}),
+          ...(effectivePermissionMode !== "ask" ? { permission_mode: effectivePermissionMode } : {}),
+          user_id: userId,
+          session_id: sessionId,
+          client_messages: history
+            .filter((message) => ["user", "assistant", "system"].includes(message.role))
+            .slice(-12)
+            .map((message) => ({
+              role: message.role as "user" | "assistant" | "system",
+              content: message.content,
+              created_at: message.created_at,
+            })),
+          attachment_ids: attachmentIds,
+          suppress_user_message: options.suppressUserMessage ?? false,
+        };
 
     const sentAttachments = requestAttachments
       .filter((item) => item.attachment?.id && attachmentIds.includes(item.attachment.id))
@@ -363,8 +410,8 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
           run_id: finalProjection.runId,
         }]);
       }
-      if (finalProjection.error && currentSessionRef.current === sessionId) {
-        setErrorMessage(finalProjection.error.message);
+      if (finalProjection.status === "failed" && currentSessionRef.current === sessionId) {
+        setErrorMessage(finalProjection.error?.message || "运行失败");
       }
       window.localStorage.removeItem(activeRunStorageKey(userId, requestSessionId));
       settleLocalSession(requestSessionId);
@@ -385,9 +432,11 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     }
   }, [
     connections,
+    executionPreference,
     isRunning,
     optimisticMessages,
     optimisticTitle,
+    permissionMode,
     publishProjection,
     settleLocalSession,
     refreshConversation,
@@ -580,6 +629,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     });
   }, [
     connections,
+    executionPreference,
     isRunning,
     latestRunQuery.data?.items,
     latestRunQuery.isFetching,
@@ -620,6 +670,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     });
   }, [
     connections,
+    executionPreference,
     isRunning,
     latestRunQuery.isFetching,
     latestRunDetailQuery.data,
@@ -720,6 +771,7 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
         ? lastUserMessage.attachment_ids
         : (lastUserMessage.attachments ?? []).map((item) => item.id),
     };
+    if (!request.client_request_id || regenerate) request.client_request_id = crypto.randomUUID();
     // 重试保持原请求的附件和上下文，不消费输入框中新起草的附件。
     request.suppress_user_message = regenerate || Boolean(lastUserMessage.run_id)
       || Boolean(sessionDetail?.messages.some((message) => message.id === lastUserMessage.id));
@@ -994,6 +1046,12 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
     optimisticTitle,
     detailError: detailQuery.error,
     artifacts: artifactsQuery.data?.items ?? [],
+    resumeTask: (taskId: string, projectId: string | null, inputs: string[]) =>
+      executeQuery("继续执行任务", { taskId, projectId, attachmentIdsOverride: inputs }),
+    executionPreference,
+    setExecutionPreference,
+    permissionMode,
+    setPermissionMode,
     sessionAttachments: attachmentsQuery.data?.items ?? [],
     pendingAttachments,
     queuedMessage,

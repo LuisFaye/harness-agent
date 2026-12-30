@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
 } from "react";
@@ -104,13 +105,16 @@ export function useSlashSkillMenu({
   onDraftChange,
 }: UseSlashSkillMenuOptions) {
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [dismissedSignature, setDismissedSignature] = useState<string | null>(null);
   const skillsQuery = useQuery({ queryKey: ["skills"], queryFn: listSkills });
   const skills = skillsQuery.data?.items ?? [];
   const slashMatch = activeSlashToken(draft, cursorPosition);
   const slashToken = slashMatch?.token ?? null;
+  const currentSignature = slashMatch ? `${slashMatch.start}:${slashMatch.token}` : null;
+  const isDismissed = currentSignature !== null && dismissedSignature === currentSignature;
   const items = useMemo(
-    () => (slashToken === null ? [] : matchSkillMenuItems(skills, slashToken)),
-    [skills, slashToken],
+    () => (slashToken === null || isDismissed ? [] : matchSkillMenuItems(skills, slashToken)),
+    [isDismissed, skills, slashToken],
   );
   const safeHighlight = items.length
     ? Math.min(highlightedIndex, items.length - 1)
@@ -124,19 +128,19 @@ export function useSlashSkillMenu({
     onDraftChange(nextDraft);
     onCursorRestore?.(nextCursor);
     setHighlightedIndex(0);
+    setDismissedSignature(null);
   }, [draft, onCursorRestore, onDraftChange, slashMatch]);
 
-  const dismissSlashToken = useCallback(() => {
-    if (!slashMatch) {
+  const dismissSlashMenu = useCallback(() => {
+    if (!currentSignature) {
       return;
     }
-    onDraftChange(`${draft.slice(0, slashMatch.start)}${draft.slice(slashMatch.end)}`);
-    onCursorRestore?.(slashMatch.start);
+    setDismissedSignature(currentSignature);
     setHighlightedIndex(0);
-  }, [draft, onCursorRestore, onDraftChange, slashMatch]);
+  }, [currentSignature]);
 
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!slashMatch) {
+    if (!slashMatch || isDismissed) {
       return false;
     }
     if (items.length) {
@@ -162,11 +166,11 @@ export function useSlashSkillMenu({
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      dismissSlashToken();
+      dismissSlashMenu();
       return true;
     }
     return false;
-  }, [dismissSlashToken, insertSkill, items, safeHighlight, slashMatch]);
+  }, [dismissSlashMenu, insertSkill, isDismissed, items, safeHighlight, slashMatch]);
 
   useEffect(() => {
     setHighlightedIndex(0);
@@ -176,8 +180,9 @@ export function useSlashSkillMenu({
     handleKeyDown,
     highlightedIndex: safeHighlight,
     insertSkill,
+    reopen: () => setDismissedSignature(null),
     isLoading: skillsQuery.isLoading,
-    isOpen: slashMatch !== null,
+    isOpen: slashMatch !== null && !isDismissed,
     items,
     setHighlightedIndex,
   };
@@ -190,10 +195,24 @@ export function SlashSkillMenu({
   onHighlight,
   onSelect,
 }: SlashSkillMenuProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const option = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !option) return;
+    if (option.offsetTop < list.scrollTop) {
+      list.scrollTop = option.offsetTop;
+    } else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
+  }, [highlightedIndex, items]);
+
   return (
     <div
+      id="composer-skills"
+      ref={listRef}
       aria-label="可选技能"
-      className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-48 overflow-y-auto rounded-2xl border border-border bg-popover/98 p-1.5 shadow-xl backdrop-blur-md"
+      className="liquid-glass absolute inset-x-0 bottom-full z-20 mb-2 max-h-56 overflow-y-auto rounded-2xl p-1.5"
       role="listbox"
     >
       {isLoading ? (
@@ -207,11 +226,12 @@ export function SlashSkillMenu({
       ) : null}
       {!isLoading ? items.map((item, index) => (
         <button
+          id={`composer-skill-${index}`}
           aria-selected={index === highlightedIndex}
           className={cn(
             "flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            index === highlightedIndex ? "bg-primary-soft text-accent-foreground" : "hover:bg-muted/75",
+            index === highlightedIndex ? "bg-muted text-foreground" : "hover:bg-muted/65",
           )}
           key={item.name}
           onClick={() => onSelect(item.insertText)}
@@ -226,7 +246,7 @@ export function SlashSkillMenu({
               <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{item.description}</span>
             ) : null}
           </span>
-          <span className="shrink-0 truncate rounded-md border border-primary/15 bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-primary shadow-2xs">
+          <span className="shrink-0 truncate rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
             {item.label}
           </span>
         </button>

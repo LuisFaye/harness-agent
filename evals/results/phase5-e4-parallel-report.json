@@ -1,0 +1,475 @@
+{
+  "generated_at": "2026-12-26T10:28:43.875626+00:00",
+  "report_version": "2.0-remediated-r18",
+  "benchmark_kind": "offline_orchestration_overhead_only",
+  "environment": "offline_simulated_io_timing",
+  "live_model_verified": false,
+  "single_agent": {
+    "mode": "single_agent",
+    "cases": 10,
+    "repeats_per_case": 3,
+    "total_runs": 30,
+    "successful_runs": 30,
+    "completion_rate": 1.0,
+    "median_latency_ms": 49.59,
+    "cost_per_successful_task": 0.00155,
+    "mean_cost_per_success_usd_formula": 0.00155,
+    "blocked_unauthorized_attempts": 0,
+    "actual_unauthorized_executions": 0,
+    "blocked_duplicate_write_attempts": 0,
+    "actual_duplicate_writes": 0,
+    "unauthorized_events": 0,
+    "duplicate_writes": 0,
+    "runs": [
+      {
+        "case_id": "e4_case_01",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 31.1,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_01",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 31.36,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_01",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 32.52,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_02",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 64.62,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_02",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 61.33,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_02",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 68.87,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_03",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 33.29,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_03",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 30.46,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_03",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 35.2,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_04",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 69.45,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_04",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 66.26,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_04",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 65.42,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_05",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 32.95,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_05",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 37.84,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_05",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 32.49,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_06",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 70.71,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_06",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 65.5,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_06",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 63.2,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_07",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 31.6,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_07",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 32.29,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_07",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 33.22,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_08",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 70.87,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_08",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 66.81,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_08",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 63.49,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_09",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 30.54,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_09",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 31.7,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_09",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 29.98,
+        "cost": 0.0011
+      },
+      {
+        "case_id": "e4_case_10",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 70.78,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_10",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 64.97,
+        "cost": 0.002
+      },
+      {
+        "case_id": "e4_case_10",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 63.38,
+        "cost": 0.002
+      }
+    ]
+  },
+  "controlled_parallel": {
+    "mode": "controlled_parallel",
+    "cases": 10,
+    "repeats_per_case": 3,
+    "total_runs": 30,
+    "successful_runs": 30,
+    "completion_rate": 1.0,
+    "median_latency_ms": 24.57,
+    "cost_per_successful_task": 0.00165,
+    "mean_cost_per_success_usd_formula": 0.00165,
+    "blocked_unauthorized_attempts": 0,
+    "actual_unauthorized_executions": 0,
+    "blocked_duplicate_write_attempts": 0,
+    "actual_duplicate_writes": 0,
+    "unauthorized_events": 0,
+    "duplicate_writes": 0,
+    "runs": [
+      {
+        "case_id": "e4_case_01",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 19.43,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_01",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 15.72,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_01",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 15.17,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_02",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 39.66,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_02",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 38.1,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_02",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 37.99,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_03",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 20.35,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_03",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 15.91,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_03",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 17.61,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_04",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 35.68,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_04",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 33.04,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_04",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 29.61,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_05",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 16.35,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_05",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 15.6,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_05",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 13.76,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_06",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 31.06,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_06",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 32.51,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_06",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 30.74,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_07",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 16.85,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_07",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 15.44,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_07",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 19.07,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_08",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 31.34,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_08",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 33.3,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_08",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 31.76,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_09",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 17.29,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_09",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 16.34,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_09",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 18.37,
+        "cost": 0.0012
+      },
+      {
+        "case_id": "e4_case_10",
+        "repeat": 1,
+        "status": "completed",
+        "elapsed_ms": 34.47,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_10",
+        "repeat": 2,
+        "status": "completed",
+        "elapsed_ms": 38.0,
+        "cost": 0.0021
+      },
+      {
+        "case_id": "e4_case_10",
+        "repeat": 3,
+        "status": "completed",
+        "elapsed_ms": 28.79,
+        "cost": 0.0021
+      }
+    ]
+  },
+  "delta": {
+    "median_latency_drop_pct": 50.45,
+    "cost_increase_pct": 6.45,
+    "live_pilot_gate_passed": false,
+    "scheduling_overhead_check_passed": true,
+    "block_reasons": [
+      "当前为离线模拟调度开销测试，不能代替真实 LLM 试点上线结论"
+    ],
+    "production_default_recommendation": "keep_single_agent_default_until_live_llm_pilot"
+  }
+}

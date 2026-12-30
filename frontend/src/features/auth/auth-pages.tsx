@@ -1,5 +1,6 @@
 import { AgentMark } from "@/components/layout/agent-mark";
-import { KeyRound, LoaderCircle, LockKeyhole, Mail, UserRoundPlus } from "lucide-react";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, UserRoundPlus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 
@@ -63,16 +64,21 @@ export function LoginPage() {
   return (
     <AuthLayout description="使用受邀注册的邮箱进入你的智能协同空间" title="登录 Harness Agent">
       <form className="space-y-4" onSubmit={submit}>
-        <AuthField autoComplete="email" icon={Mail} label="邮箱" onChange={setEmail} type="email" value={email} />
-        <AuthField autoComplete="current-password" icon={LockKeyhole} label="密码" onChange={setPassword} type="password" value={password} />
+        <AuthField autoComplete="email" icon={Mail} label="邮箱" onChange={setEmail} placeholder="name@example.com" type="email" value={email} />
+        <AuthField autoComplete="current-password" icon={LockKeyhole} label="密码" onChange={setPassword} placeholder="输入登录密码" type="password" value={password} />
         <AuthError message={error} />
-        <Button className="w-full" disabled={submitting} type="submit">
+        <Button className="h-10.5 w-full rounded-xl text-[13.5px]" disabled={submitting} size="lg" type="submit">
           {submitting ? <LoaderCircle className="animate-spin" /> : null}
           登录
         </Button>
-        <p className="text-center text-sm text-muted-foreground">
-          有邀请码？<Link className="font-medium text-primary hover:underline" to="/register">注册账号</Link>
-        </p>
+        <div className="space-y-1 text-center text-sm text-muted-foreground">
+          <p>
+            有邀请码？<Link className="font-medium text-primary hover:underline" to="/register">注册账号</Link>
+          </p>
+          <p className="text-xs text-muted-foreground/80">
+            忘记密码？请联系工作空间所有者在「成员与邀请码」中为你重置。
+          </p>
+        </div>
       </form>
     </AuthLayout>
   );
@@ -102,11 +108,11 @@ export function SetupPage() {
   return (
     <AuthLayout description="创建首位所有者。系统初始化完成后，这个入口会自动关闭。" title="初始化工作台">
       <form className="space-y-4" onSubmit={submit}>
-        <AuthField autoComplete="name" icon={UserRoundPlus} label="显示名称" onChange={setDisplayName} value={displayName} />
-        <AuthField autoComplete="email" icon={Mail} label="邮箱" onChange={setEmail} type="email" value={email} />
-        <AuthField autoComplete="new-password" help="至少 6 位" icon={LockKeyhole} label="密码" minLength={6} onChange={setPassword} type="password" value={password} />
+        <AuthField autoComplete="name" icon={UserRoundPlus} label="显示名称" onChange={setDisplayName} placeholder="你的称呼" value={displayName} />
+        <AuthField autoComplete="email" icon={Mail} label="邮箱" onChange={setEmail} placeholder="owner@example.com" type="email" value={email} />
+        <AuthField autoComplete="new-password" help="至少 6 位" icon={LockKeyhole} label="密码" minLength={6} onChange={setPassword} placeholder="设置至少 6 位密码" type="password" value={password} />
         <AuthError message={error} />
-        <Button className="w-full" disabled={submitting} type="submit">
+        <Button className="h-10.5 w-full rounded-xl text-[13.5px]" disabled={submitting} size="lg" type="submit">
           {submitting ? <LoaderCircle className="animate-spin" /> : null}
           创建所有者
         </Button>
@@ -142,12 +148,12 @@ export function RegisterPage() {
   return (
     <AuthLayout description="填写管理员提供的邀请码，注册后立即进入自己的独立工作空间。" title="注册 Harness Agent">
       <form className="space-y-4" onSubmit={submit}>
-        <AuthField autoComplete="one-time-code" icon={KeyRound} label="邀请码" onChange={setCode} value={code} />
-        <AuthField autoComplete="name" icon={UserRoundPlus} label="显示名称" onChange={setDisplayName} value={displayName} />
-        <AuthField autoComplete="email" icon={Mail} label="邮箱" onChange={setEmail} type="email" value={email} />
-        <AuthField autoComplete="new-password" help="至少 6 位" icon={LockKeyhole} label="密码" minLength={6} onChange={setPassword} type="password" value={password} />
+        <AuthField autoComplete="one-time-code" icon={KeyRound} label="邀请码" onChange={setCode} placeholder="输入管理员提供的邀请码" value={code} />
+        <AuthField autoComplete="name" icon={UserRoundPlus} label="显示名称" onChange={setDisplayName} placeholder="你的称呼" value={displayName} />
+        <AuthField autoComplete="email" icon={Mail} label="邮箱" onChange={setEmail} placeholder="name@example.com" type="email" value={email} />
+        <AuthField autoComplete="new-password" help="至少 6 位" icon={LockKeyhole} label="密码" minLength={6} onChange={setPassword} placeholder="设置至少 6 位密码" type="password" value={password} />
         <AuthError message={error} />
-        <Button className="w-full" disabled={submitting || !code.trim()} type="submit">
+        <Button className="h-10.5 w-full rounded-xl text-[13.5px]" disabled={submitting || !code.trim()} size="lg" type="submit">
           {submitting ? <LoaderCircle className="animate-spin" /> : null}
           完成注册
         </Button>
@@ -161,13 +167,16 @@ export function RegisterPage() {
 
 function AuthLayout({ children, description, title }: { children: React.ReactNode; description: string; title: string }) {
   return (
-    <main className="auth-layout grid min-h-svh place-items-center px-4 py-10">
-      <section className="liquid-glass w-full max-w-md rounded-3xl p-6 sm:p-8">
-        <div className="mb-7 flex items-center gap-3.5">
-          <AgentMark className="size-10" />
+    <main className="auth-layout relative grid min-h-svh place-items-center px-4 py-10">
+      <div className="fixed top-4 right-4 z-20 rounded-lg border border-border bg-card p-0.5 shadow-2xs">
+        <ThemeToggle />
+      </div>
+      <section className="w-full max-w-[400px] p-6 sm:p-7">
+        <div className="mb-6 flex items-center gap-3">
+          <AgentMark className="size-9 rounded-[9px]" />
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+            <h1 className="text-[17px] font-semibold tracking-[-0.025em] text-foreground">{title}</h1>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
           </div>
         </div>
         {children}
@@ -176,30 +185,46 @@ function AuthLayout({ children, description, title }: { children: React.ReactNod
   );
 }
 
-function AuthField({ autoComplete, help, icon: Icon, label, minLength, onChange, type = "text", value }: {
+function AuthField({ autoComplete, help, icon: Icon, label, minLength, onChange, placeholder, type = "text", value }: {
   autoComplete: string;
   help?: string;
   icon: typeof Mail;
   label: string;
   minLength?: number;
   onChange: (value: string) => void;
+  placeholder?: string;
   type?: string;
   value: string;
 }) {
+  const [revealed, setRevealed] = useState(false);
+  const isPassword = type === "password";
+  const resolvedType = isPassword && revealed ? "text" : type;
   return (
-    <label className="block space-y-1.5 text-sm font-medium">
+    <label className="block space-y-1.5 text-xs font-medium text-foreground">
       <span>{label}{help ? <span className="ml-2 font-normal text-muted-foreground">{help}</span> : null}</span>
-      <span className="flex items-center rounded-xl border border-border/85 bg-background px-3.5 shadow-2xs transition-colors focus-within:border-primary/45 focus-within:ring-3 focus-within:ring-ring/20">
-        <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+      <span className="flex items-center rounded-lg border border-border bg-card px-3 transition-colors focus-within:border-input focus-within:ring-2 focus-within:ring-ring/25">
+        <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <input
           autoComplete={autoComplete}
-          className="h-10.5 w-full bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground"
+          className="h-9.5 w-full bg-transparent px-2.5 text-sm outline-none placeholder:text-muted-foreground/65"
           minLength={minLength}
           onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
           required
-          type={type}
+          type={resolvedType}
           value={value}
         />
+        {isPassword ? (
+          <button
+            aria-label={revealed ? "隐藏密码" : "显示密码"}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            onClick={() => setRevealed((current) => !current)}
+            tabIndex={-1}
+            type="button"
+          >
+            {revealed ? <EyeOff aria-hidden="true" className="size-3.5" /> : <Eye aria-hidden="true" className="size-3.5" />}
+          </button>
+        ) : null}
       </span>
     </label>
   );

@@ -1,122 +1,218 @@
 .conversation-workspace {
-  --conversation-width: 720px;
+  --conversation-width: 780px;
+}
+
+.conversation-header {
+  min-height: 46px;
+  padding-inline: clamp(14px, 2vw, 20px);
+  background: color-mix(in srgb, var(--chat-island) 88%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.welcome-canvas {
   background: transparent;
 }
 
-.conversation-workspace > div:last-child {
-  background: transparent;
-}
-
-.conversation-workspace > div > header {
-  min-height: 52px;
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-  padding-inline: clamp(14px, 2.5vw, 24px);
-}
-
-.dark .conversation-workspace > div > header {
-  background: rgba(15, 23, 42, 0.68);
-  border-bottom-color: rgba(148, 163, 184, 0.14);
+.conversation-welcome {
+  flex: none;
+  padding-bottom: clamp(24px, 8dvh, 96px);
 }
 
 .conversation-composer {
+  container-type: inline-size;
   width: 100%;
   max-width: var(--conversation-width);
   margin-inline: auto;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
   background: transparent;
 }
 
 .conversation-composer form {
   position: relative;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color 180ms var(--ease-spring),
+    box-shadow 180ms var(--ease-spring),
+    border-radius 200ms var(--ease-spring),
+    background-color 180ms ease;
+}
+
+.conversation-composer form:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
   box-shadow:
-    0 8px 24px -8px rgba(15, 23, 42, 0.06),
-    0 2px 6px -2px rgba(15, 23, 42, 0.03);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+    0 6px 24px -8px rgba(0, 0, 0, 0.08),
+    0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
 }
 
 .dark .conversation-composer form {
-  background: rgba(15, 23, 42, 0.82);
-  border-color: rgba(148, 163, 184, 0.2);
+  background: #262626;
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 2px 12px -4px rgba(0, 0, 0, 0.45);
+}
+
+.dark .conversation-composer form:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 60%, #404040);
   box-shadow:
-    0 10px 28px -8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+    0 8px 28px -8px rgba(0, 0, 0, 0.65),
+    0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
 .conversation-composer textarea {
   min-height: 36px;
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.52;
 }
 
 .composer-attachments {
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
   max-height: min(24dvh, 132px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
 }
 
 .composer-attachment-chip {
   max-width: min(100%, 220px);
 }
 
+.conversation-composer.is-welcome { padding-bottom: 0; }
+.conversation-composer.is-welcome textarea { min-height: 36px; font-size: 14.5px; }
+
+.composer-context { margin-inline: 0; }
+.composer-footer { flex-wrap: wrap; }
+.composer-footer > div:last-child { margin-left: auto; }
+.composer-footer > div:first-child { flex: 0 1 auto; }
+
+.conversation-composer [role="listbox"] {
+  background: var(--popover);
+}
+
+@media (max-height: 660px) {
+  .conversation-welcome { padding-block: 12px; }
+  .conversation-welcome h2 { margin-bottom: 12px; }
+  .conversation-welcome .welcome-card { padding: 10px 12px; }
+  .conversation-welcome .conversation-composer.is-welcome textarea { min-height: 44px; }
+  .is-welcome [role="listbox"] {
+    inset-block: 100% auto;
+    margin-block: 8px 0;
+    max-height: min(190px, 35dvh);
+  }
+}
+
+.welcome-card {
+  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 180ms var(--ease-spring),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 180ms var(--ease-spring);
+}
+
+.welcome-card:is(:hover, :focus-visible) {
+  transform: translateY(-2px);
+  border-color: var(--input);
+  background: var(--card);
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.dark .welcome-card {
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.dark .welcome-card:is(:hover, :focus-visible) {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: #2c2c2c;
+}
+
+.welcome-card:active {
+  transform: translateY(0) scale(0.99);
+}
+
+@container (max-width: 620px) {
+  .composer-shortcuts, .composer-context span { display: none; }
+  .composer-context { padding-inline: 6px; }
+  .conversation-composer textarea { font-size: 14px; }
+}
+
+@container (max-width: 310px) {
+  .composer-footer > div:first-child button { padding-inline: 4px; }
+  .composer-footer > div:first-child button:first-of-type { width: 30px; }
+}
+
+@media (max-width: 639px) {
+  .conversation-welcome { padding-block: 12px; }
+  .welcome-card { padding: 12px; }
+  .conversation-composer.is-welcome textarea { min-height: 54px; }
+  .composer-footer { gap: 6px; }
+  .composer-footer > div:first-child { gap: 2px; }
+}
+
 .conversation-message .markdown-content {
-  font-size: 13.75px;
-  line-height: 1.68;
-  letter-spacing: 0.002em;
+  font-size: 14.5px;
+  line-height: 1.74;
+  letter-spacing: -0.004em;
 }
 
 .conversation-message .markdown-content h2 {
   margin-top: 1.25rem;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 
 .conversation-message .markdown-content blockquote {
-  border-left-color: rgba(14, 165, 233, 0.4);
+  border-left-color: var(--input);
   border-radius: 0 8px 8px 0;
-  background: rgba(241, 245, 249, 0.6);
+  background: var(--muted);
   padding: 6px 12px;
 }
 
-.dark .conversation-message .markdown-content blockquote {
-  background: rgba(30, 41, 59, 0.5);
-}
-
+/* 用户消息气泡：BoardUI 纯白(浅色)/深碳(深色) 悬浮气泡 */
 .conversation-message.is-user > div:first-child {
   border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(241, 245, 249, 0.85);
-  padding: 8px 14px;
-  font-size: 13.5px;
-  line-height: 1.6;
-  color: #0f172a;
+  border: 1px solid color-mix(in srgb, var(--foreground) 4%, transparent);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  padding: 11px 14px;
+  font-size: 14px;
+  line-height: 1.56;
+  color: var(--foreground);
 }
-
 .dark .conversation-message.is-user > div:first-child {
-  border-color: rgba(148, 163, 184, 0.2);
-  background: rgba(30, 41, 59, 0.8);
-  color: #f1f5f9;
+  background: #262626;
+  border-color: rgba(255, 255, 255, 0.06);
 }
 
+/* 顶部思考条进入微动效 */
+.composer-thinking-bar {
+  animation: ui-fade-up 200ms var(--ease-spring) both;
+}
+
+/* BoardUI 回复底部反馈/操作栏：柔和填充圆角方砖，无边框，悬浮加深 */
 .conversation-actions {
   justify-content: flex-start;
-  gap: 2px;
+  gap: 6px;
   color: var(--muted-foreground);
 }
 
 .conversation-actions button {
-  min-width: 26px;
-  min-height: 26px;
-  border-radius: 6px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--ease-spring);
+}
+.conversation-actions button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--muted) 72%, var(--foreground) 12%);
+  color: var(--foreground);
+}
+.conversation-actions button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .answer-activity {
@@ -124,44 +220,34 @@
   align-items: center;
   gap: 6px;
   border-radius: 99px;
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  background: rgba(224, 242, 254, 0.55);
-  padding: 2px 8px;
-  color: #0284c7;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  padding: 2px 9px;
+  color: var(--foreground);
   font-size: 11px;
   font-weight: 500;
-}
-
-.dark .answer-activity {
-  background: rgba(14, 116, 144, 0.25);
-  border-color: rgba(56, 189, 248, 0.3);
-  color: #7dd3fc;
 }
 
 .answer-activity-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--primary);
   animation: answer-breathe 1.5s ease-in-out infinite;
 }
 
 .answer-placeholder {
   display: grid;
   gap: 8px;
-  max-width: 340px;
+  max-width: 320px;
   padding-block: 8px;
 }
 
 .answer-placeholder span {
   height: 7px;
   border-radius: 99px;
-  background: rgba(226, 232, 240, 0.75);
+  background: var(--border);
   animation: answer-breathe 1.5s ease-in-out infinite;
-}
-
-.dark .answer-placeholder span {
-  background: rgba(51, 65, 85, 0.65);
 }
 
 .answer-placeholder span:nth-child(2) { width: 82%; }
@@ -178,7 +264,6 @@
   min-height: 26px;
 }
 
-/* 呼吸微光圆点：中心实心微点 + 外层柔光晕染 */
 .execution-orb {
   position: relative;
   display: inline-block;
@@ -187,7 +272,6 @@
   flex-shrink: 0;
   border-radius: 999px;
   background: var(--primary);
-  box-shadow: 0 0 8px rgba(14, 165, 233, 0.55);
 }
 
 .execution-orb::after {
@@ -200,22 +284,23 @@
   animation: execution-orb-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-/* 单行状态流转：每次切换动作时柔和上浮渐显 */
 .execution-ticker-text {
   display: inline-block;
-  animation: execution-glide-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: execution-glide-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* 展开面板与丝线时间轴 */
 .execution-panel {
+  height: var(--collapsible-panel-height);
   overflow: hidden;
-  transition: opacity 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
 }
 
 .execution-panel[data-starting-style],
 .execution-panel[data-ending-style] {
+  height: 0;
   opacity: 0;
-  transform: translateY(-3px);
 }
 
 .execution-thread {
@@ -229,21 +314,7 @@
   top: 6px;
   bottom: 4px;
   width: 1px;
-  background: linear-gradient(
-    180deg,
-    rgba(148, 163, 184, 0.42) 0%,
-    rgba(148, 163, 184, 0.22) 85%,
-    transparent 100%
-  );
-}
-
-.dark .execution-thread::before {
-  background: linear-gradient(
-    180deg,
-    rgba(148, 163, 184, 0.32) 0%,
-    rgba(148, 163, 184, 0.14) 85%,
-    transparent 100%
-  );
+  background: var(--border);
 }
 
 .execution-node {
@@ -253,8 +324,8 @@
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.65);
-  box-shadow: 0 0 0 2.5px var(--background);
+  background: var(--muted-foreground);
+  box-shadow: 0 0 0 2.5px var(--card);
 }
 
 .execution-node-active {
@@ -266,7 +337,7 @@
 }
 
 @keyframes answer-breathe {
-  50% { opacity: 0.45; }
+  50% { opacity: 0.42; }
 }
 
 @keyframes execution-orb-pulse {
@@ -292,12 +363,11 @@
 }
 
 @media (max-width: 1023px) {
-  .conversation-workspace > div > .conversation-header { padding-left: 52px; padding-right: 12px; }
+  .conversation-header { padding-left: 48px; padding-right: 12px; }
 }
 
 @media (max-width: 639px) {
-  .conversation-workspace > div > header { min-height: 48px; }
-  .conversation-message .markdown-content { font-size: 13.5px; line-height: 1.65; }
+  .conversation-message .markdown-content { font-size: 14.5px; line-height: 1.68; }
   .conversation-composer textarea { min-height: 36px; }
   .conversation-message [aria-label="执行过程"] button { min-height: 28px; }
 }
@@ -308,6 +378,7 @@
   .execution-orb::after,
   .execution-ticker-text { animation: none; }
   .conversation-composer form,
+  .welcome-card,
   .execution-panel { transition: none; }
 }
 
@@ -315,22 +386,38 @@
   max-width: var(--conversation-width);
 }
 
+.conversation-composer.is-dock {
+  position: relative;
+  max-width: var(--conversation-width);
+}
+
 .conversation-message {
-  margin-bottom: 14px;
+  margin-bottom: 18px;
+  animation: message-glide-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes message-glide-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .conversation-message.is-user {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 5px;
+  column-gap: 6px;
   row-gap: 2px;
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .conversation-message.is-user > div:first-child {
   grid-column: 1 / -1;
   justify-self: end;
-  padding: 8px 13px;
 }
 
 .conversation-message.is-user > div:nth-child(2) {

@@ -80,7 +80,7 @@ class WorkingStateTracker:
 
     def apply_trace(self, event: Any) -> dict[str, Any]:
         stage = event.stage
-        if stage in {"prompt_ready", "loop_started", "reasoning"}:
+        if stage in {"prompt_ready", "loop_started", "reasoning", "model_retry"}:
             self._update(phase="preparing", current_action=event.title, next_action=event.summary)
         elif stage in {"iteration_started", "tool_started"}:
             iteration = int(event.details.get("iteration") or self.state.tool_calls + 1)

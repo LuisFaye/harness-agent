@@ -142,6 +142,7 @@ class ArtifactService:
         self.records_dir = self.root / "records"
         # 目录在首次写入时创建，避免只读探针或单元测试产生副作用。
         self._lock = threading.RLock()
+        self.project_access_checker = None
 
     # ------------------------------------------------------------ 公开操作
 
@@ -180,6 +181,9 @@ class ArtifactService:
         else:
             raise ArtifactValidationError("content 必须是字符串或字节。")
         _validate_text_bytes(data, suffix=suffix, filename=safe_name, max_bytes=MAX_CREATE_BYTES)
+        validation_report = _validate_artifact_bytes(
+            data, suffix=suffix, filename=safe_name, max_bytes=MAX_CREATE_BYTES
+        )
         clean_summary = _clean_summary(summary)
         artifact_id = uuid.uuid4().hex
         storage_path = self._storage_path(user_id, session_id, run_id, artifact_id, suffix)
@@ -208,6 +212,7 @@ class ArtifactService:
                 retained=bool(retained),
                 expires_at=None if retained else _expires_at_iso(),
                 storage_path=str(storage_path),
+                validation=validation_report.to_dict(),
             )
             try:
                 self._write_record(record)
@@ -226,12 +231,14 @@ class ArtifactService:
         self,
         *,
         path: str,
+        project_id: str | None = None,
         filename: str | None = None,
         summary: str | None = None,
         retained: bool = False,
         user_id: str,
         session_id: str,
         run_id: str,
+        requirements: dict[str, Any] | None = None,
     ) -> ArtifactRecord:
         """把安全工作区文件复制为不可变快照并登记。
 
@@ -309,8 +316,14 @@ class ArtifactService:
             data = b"".join(chunks)
         finally:
             os.close(fd)
-        # 文本走解码/JSON 校验；办公文档与图片只核魔数，避免把 docx 当文本拒绝。
-        _validate_artifact_bytes(data, suffix=suffix, filename=safe_name, max_bytes=MAX_REGISTER_BYTES)
+        # 文本走解码/JSON 校验；办公文档/PDF/图片执行真实重开与业务结构校验，拒绝损坏文件。
+        validation_report = _validate_artifact_bytes(
+            data,
+            suffix=suffix,
+            filename=safe_name,
+            max_bytes=MAX_REGISTER_BYTES,
+            requirements=requirements,
+        )
         clean_summary = _clean_summary(summary)
         artifact_id = uuid.uuid4().hex
         storage_path = self._storage_path(user_id, session_id, run_id, artifact_id, suffix)
@@ -334,11 +347,13 @@ class ArtifactService:
                 sha256=digest.hexdigest(),
                 summary=clean_summary,
                 source_kind="workspace_snapshot",
+                project_id=project_id,
                 source_path=relative.as_posix(),
                 created_at=_now_iso(),
                 retained=bool(retained),
                 expires_at=None if retained else _expires_at_iso(),
                 storage_path=str(storage_path),
+                validation=validation_report.to_dict(),
             )
             try:
                 self._write_record(record)
@@ -383,6 +398,14 @@ class ArtifactService:
                 changed += 1
         return changed
 
+    def _visible(self, record, user_id):
+        if record is None or record.user_id != _owner_text(user_id):
+            return False
+        if record.project_id is None:
+            return True
+        return bool(record.project_id and self.project_access_checker
+                    and self.project_access_checker(user_id, record.project_id))
+
     def list_records(
         self,
         *,
@@ -409,7 +432,7 @@ class ArtifactService:
                 record = self._read_record_path(record_path)
                 if record is None:
                     continue
-                if record.user_id != _owner_text(user_id):
+                if not self._visible(record, user_id):
                     continue
                 if session_id is not None and record.session_id != _owner_text(session_id):
                     continue
@@ -433,7 +456,7 @@ class ArtifactService:
         with self._lock:
             self._lazy_cleanup()
             record = self._read_record_path(self._record_path(artifact_id))
-            if record is None or record.user_id != _owner_text(user_id):
+            if not self._visible(record, user_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
             if session_id is not None and record.session_id != _owner_text(session_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
@@ -484,7 +507,7 @@ class ArtifactService:
         with self._lock:
             self._lazy_cleanup()
             record = self._read_record_path(self._record_path(artifact_id))
-            if record is None or record.user_id != _owner_text(user_id):
+            if not self._visible(record, user_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
             if session_id is not None and record.session_id != _owner_text(session_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
@@ -507,6 +530,7 @@ class ArtifactService:
                 retained=bool(retained),
                 expires_at=None if retained else _expires_at_iso(),
                 storage_path=record.storage_path,
+                project_id=record.project_id, validation=record.validation,
             )
             try:
                 self._write_record(updated)
@@ -532,7 +556,7 @@ class ArtifactService:
         with self._lock:
             self._lazy_cleanup()
             record = self._read_record_path(self._record_path(artifact_id))
-            if record is None or record.user_id != _owner_text(user_id):
+            if not self._visible(record, user_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
             if session_id is not None and record.session_id != _owner_text(session_id):
                 raise ArtifactNotFoundError("产物不存在或不属于当前范围。")
@@ -816,6 +840,8 @@ class ArtifactService:
             raise ValueError("storage_path does not match deterministic path")
         if not _is_within(self.files_dir, resolved_path):
             raise ValueError("storage_path outside files dir")
+        raw_validation = payload.get("validation")
+        validation = dict(raw_validation) if isinstance(raw_validation, dict) else None
         return ArtifactRecord(
             artifact_id=artifact_id,
             user_id=user_id,
@@ -833,6 +859,8 @@ class ArtifactService:
             retained=retained,
             expires_at=expires_at,
             storage_path=str(expected),
+            project_id=payload.get("project_id"),
+            validation=validation,
         )
 
     def _lazy_cleanup(self) -> None:

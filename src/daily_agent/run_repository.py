@@ -5,16 +5,12 @@ from datetime import datetime
 from typing import Any, Callable
 
 from daily_agent.memory import MySQLMemoryStore
+from daily_agent.run_list_metadata import TASK_HISTORY_LIST_METADATA_SQL, compact_list_metadata
 
 StoreFactory = Callable[[], MySQLMemoryStore]
 
-_RUN_ID_SQL = "JSON_UNQUOTE(JSON_EXTRACT(th.metadata_json, '$.run_id'))"
-_SESSION_ID_SQL = (
-    "COALESCE("
-    "JSON_UNQUOTE(JSON_EXTRACT(th.metadata_json, '$.session_id')), "
-    "JSON_UNQUOTE(JSON_EXTRACT(th.metadata_json, '$.prompt_snapshot.session_id'))"
-    ")"
-)
+_RUN_ID_SQL = "th.run_id"
+_SESSION_ID_SQL = "th.session_id"
 
 
 @dataclass(frozen=True)
@@ -64,20 +60,8 @@ class TaskHistoryRunRepository:
                 cursor.execute(
                     f"""
                     SELECT th.id, th.user_id, th.user_input, th.output_summary,
-                           th.status, th.error_message,
-                           JSON_REMOVE(
-                             th.metadata_json,
-                             '$.model_requests',
-                             '$.prompt_snapshot.instructions',
-                             '$.prompt_snapshot.prompt_text',
-                             '$.trace',
-                             '$.observations',
-                             '$.working_state',
-                             '$.loop_events',
-                             '$.citation_bundle',
-                             '$.extracted_memories'
-                           ) AS metadata_json,
-                           th.created_at
+                           th.status, th.error_message, th.created_at,
+                           {TASK_HISTORY_LIST_METADATA_SQL}
                     {latest_join}
                     WHERE {where_sql}
                     ORDER BY th.created_at DESC, th.id DESC
@@ -99,7 +83,7 @@ class TaskHistoryRunRepository:
                     FROM task_history th
                     WHERE th.user_id = %s
                       AND th.task_type = 'ask'
-                      AND {_RUN_ID_SQL} = %s
+                      AND th.run_id = %s
                     ORDER BY th.created_at DESC, th.id DESC
                     LIMIT 1
                     """,
@@ -119,9 +103,8 @@ def _latest_run_join() -> str:
             FROM task_history
             WHERE user_id = %s
               AND task_type = 'ask'
-              AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.run_id')) IS NOT NULL
-              AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.run_id')) <> ''
-            GROUP BY JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.run_id'))
+              AND run_id IS NOT NULL
+            GROUP BY run_id
         ) latest ON latest.latest_id = th.id
     """
 
@@ -153,6 +136,7 @@ def _escape_like_keyword(value: str) -> str:
 
 
 def _record_from_row(row: dict[str, Any]) -> RunHistoryRecord:
+    metadata_json = compact_list_metadata(row) if "has_metadata" in row else row.get("metadata_json")
     return RunHistoryRecord(
         id=int(row["id"]),
         user_id=str(row["user_id"]),
@@ -160,6 +144,6 @@ def _record_from_row(row: dict[str, Any]) -> RunHistoryRecord:
         output_summary=row.get("output_summary"),
         status=str(row.get("status") or "unknown"),
         error_message=row.get("error_message"),
-        metadata_json=row.get("metadata_json"),
+        metadata_json=metadata_json,
         created_at=row.get("created_at"),
     )

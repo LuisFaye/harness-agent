@@ -18,9 +18,9 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ToolDefinition } from "@/lib/api/management-schemas";
 
-import { compactCapabilityText, riskLabel } from "./capability-format";
+import { compactCapabilityText, riskLabel, sourceTypeLabel } from "./capability-format";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 12;
 
 interface ToolsPanelProps {
   items: ToolDefinition[];
@@ -81,7 +81,7 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
             className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <input
-            className="min-h-10.5 w-full rounded-xl border border-border bg-card pr-3 pl-9.5 text-sm text-foreground shadow-2xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+            className="h-9 w-full rounded-lg border border-border bg-card pr-3 pl-9 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
             onChange={(event) => changeFilter(() => setKeyword(event.target.value))}
             placeholder="搜索名称或描述…"
             type="search"
@@ -92,7 +92,7 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
           <span className="sr-only">按可用状态筛选</span>
           <select
             aria-label="按可用状态筛选"
-            className="min-h-10.5 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground shadow-2xs outline-none transition-all focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+            className="workbench-select h-9 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
             onChange={(event) => changeFilter(() => setAvailability(event.target.value))}
             value={availability}
           >
@@ -106,12 +106,12 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
           <span className="sr-only">按来源类型筛选</span>
           <select
             aria-label="按来源类型筛选"
-            className="min-h-10.5 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground shadow-2xs outline-none transition-all focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+            className="workbench-select h-9 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
             onChange={(event) => changeFilter(() => setSourceType(event.target.value))}
             value={sourceType}
           >
             <option value="all">全部来源</option>
-            {sourceTypes.map((source) => <option key={source} value={source}>{source}</option>)}
+            {sourceTypes.map((source) => <option key={source} value={source}>{sourceTypeLabel(source)}</option>)}
           </select>
         </label>
       </div>
@@ -122,10 +122,10 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
       </p>
 
       {visibleItems.length ? (
-        <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleItems.map((item) => (
             <article
-              className="flex h-full min-w-0 flex-col rounded-2xl border border-border/85 bg-card p-4.5 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md"
+              className="flex h-full min-w-0 flex-col rounded-xl border border-border bg-card p-4 transition-colors duration-140 hover:border-input hover:bg-muted/20"
               key={item.tool_id}
             >
               <header className="flex items-start gap-3">
@@ -148,7 +148,7 @@ export function ToolsPanel({ items, pendingToolId, onToggle }: ToolsPanelProps) 
               </header>
               <div className="mt-3.5 flex flex-wrap gap-1.5 text-xs">
                 <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">
-                  {item.source_type} · {item.source_id}
+                  {sourceTypeLabel(item.source_type)} · {item.source_id}
                 </span>
                 <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">
                   {riskLabel(item.risk_level)}

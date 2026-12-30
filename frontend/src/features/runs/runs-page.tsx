@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+import { GovernanceDashboardPanel } from "./governance-dashboard-panel";
 import { RunDetailPanel } from "./run-detail-panel";
 import { RunListPanel } from "./run-list-panel";
 import { type RunFilters, useRunsWorkspace } from "./use-runs-workspace";
@@ -63,11 +64,12 @@ export function RunsPage() {
     navigate({ pathname: "/runs", search: searchParams.toString() });
   }
 
-  function applyFilters() {
+  function applyFilters(override?: Partial<RunFilters>) {
+    const merged = { ...draftFilters, ...override };
     const next = {
-      keyword: draftFilters.keyword.trim(),
-      status: draftFilters.status.trim(),
-      sessionId: draftFilters.sessionId.trim(),
+      keyword: merged.keyword.trim(),
+      status: merged.status.trim(),
+      sessionId: merged.sessionId.trim(),
       offset: 0,
     };
     setDraftFilters(next);
@@ -83,24 +85,20 @@ export function RunsPage() {
   return (
     <section
       aria-labelledby="runs-page-title"
-      className="flex h-full min-h-0 flex-col p-4 sm:p-6"
+      className="runs-workspace flex h-full min-h-0 flex-col overflow-hidden"
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/85 bg-card shadow-xs">
-        <div className="shrink-0 border-b border-border/75 px-5 py-5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="shrink-0 border-b border-border bg-card px-5 py-3.5 sm:px-6">
           <PageHeader title="运行监控" description="查看运行状态、任务结果和执行过程。" icon={Activity} id="runs-page-title">
-          <Button disabled={workspace.listFetching} onClick={() => void workspace.refresh()} variant="outline">
-            <RefreshCw aria-hidden="true" className={workspace.listFetching ? "animate-spin" : ""} />
-            刷新
-          </Button>
+            <Button disabled={workspace.listFetching} onClick={() => void workspace.refresh()} size="sm" variant="outline">
+              <RefreshCw aria-hidden="true" className={workspace.listFetching ? "animate-spin" : ""} />
+              刷新
+            </Button>
           </PageHeader>
+          <GovernanceDashboardPanel />
         </div>
 
-        <div
-          className={cn(
-            "grid min-h-0 flex-1 overflow-hidden",
-            runId && "lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]",
-          )}
-        >
+        <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
           <div className={cn("min-h-0", runId && "hidden lg:block")}>
             <RunListPanel
               error={workspace.listError}
@@ -128,22 +126,20 @@ export function RunsPage() {
               total={workspace.total}
             />
           </div>
-          {runId ? (
-            <div className="min-h-0 border-t lg:border-t-0 lg:border-l">
-              <RunDetailPanel
-                cancelError={workspace.cancelError}
-                cancelPending={workspace.cancelPending}
-                detail={workspace.detail}
-                error={workspace.detailError}
-                fetching={workspace.detailFetching}
-                loading={workspace.detailLoading}
-                onBack={showList}
-                onCancel={() => void workspace.cancelRun()}
-                onRefresh={() => void workspace.refresh()}
-                runId={runId}
-              />
-            </div>
-          ) : null}
+          <div className={cn("min-h-0 border-t lg:border-t-0 lg:border-l", !runId && "hidden lg:block")}>
+            <RunDetailPanel
+              cancelError={workspace.cancelError}
+              cancelPending={workspace.cancelPending}
+              detail={workspace.detail}
+              error={workspace.detailError}
+              fetching={workspace.detailFetching}
+              loading={workspace.detailLoading}
+              onBack={showList}
+              onCancel={() => void workspace.cancelRun()}
+              onRefresh={() => void workspace.refresh()}
+              runId={runId}
+            />
+          </div>
         </div>
       </div>
     </section>

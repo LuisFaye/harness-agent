@@ -31,6 +31,11 @@ def chronological_execution_trace(
 
 
 def executor_progress_to_trace_event(event_name: str, payload: dict[str, Any]) -> TraceEvent | None:
+    if event_name == "model_retry":
+        return TraceEvent(
+            key="model-retry", stage="model_retry", status="success", title="已重新请求模型",
+            summary="模型未返回有效内容，正在重试本次生成。已执行的工具不会重复运行。",
+        )
     if event_name in {"reasoning_started", "reasoning_completed"}:
         return loop_event_to_trace_event({"event": event_name, **payload})
     if event_name == "reasoning_progress":

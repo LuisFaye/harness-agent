@@ -18,6 +18,8 @@ from collections.abc import Callable, Iterator
 from agno.exceptions import RunCancelledException
 from typing import Any
 
+from daily_agent.model_stream import MODEL_RETRY_EVENT, retry_notifier
+
 _ITEM = "item"
 _ERROR = "error"
 _DONE = "done"
@@ -60,6 +62,7 @@ def _bridge_async_stream(method: Any, *args: Any, cancellation_check: Callable[[
     async def consume() -> None:
         running["loop"] = asyncio.get_running_loop()
         running["task"] = asyncio.current_task()
+        token = retry_notifier.set(lambda: put(_ITEM, MODEL_RETRY_EVENT))
         try:
             result = method(*args, **kwargs)
             if inspect.isawaitable(result):
@@ -72,6 +75,7 @@ def _bridge_async_stream(method: Any, *args: Any, cancellation_check: Callable[[
         except BaseException as exc:
             put(_ERROR, exc)
         finally:
+            retry_notifier.reset(token)
             put(_DONE)
 
     def worker() -> None:

@@ -236,3 +236,74 @@ def test_run_repository_escapes_like_wildcards_and_paginates():
     assert cursor.executions[0][1] == ("u1", "success", "work", "%=%=_%", "%=%=_%")
     assert cursor.executions[1][1][-2:] == (20, 40)
     assert "ESCAPE '='" in cursor.executions[1][0]
+    assert "th.run_id" in cursor.executions[1][0]
+    assert "JSON_EXTRACT(th.metadata_json, '$.run_id')" not in cursor.executions[1][0]
+    assert "JSON_REMOVE" not in cursor.executions[1][0]
+
+
+def test_compact_list_metadata_keeps_summary_fields_and_legacy_flags():
+    from daily_agent.run_list_metadata import compact_list_metadata
+
+    complete = compact_list_metadata(
+        {
+            "has_metadata": 1,
+            "summary_run_id": "ask-1",
+            "summary_session_id": "s1",
+            "summary_response_text": "完成",
+            "has_response_text": 1,
+            "has_plan": 1,
+            "summary_started_at": "2026-07-15T14:31:48+08:00",
+            "has_started_at": 1,
+            "summary_finished_at": "2026-07-15T14:32:00+08:00",
+            "has_finished_at": 1,
+            "summary_duration_ms": "12000",
+            "has_duration_ms": 1,
+            "summary_execution_source": "agent_loop",
+            "summary_model_id": "deepseek-chat",
+            "summary_error_stage": None,
+            "summary_usage": '{"total_tokens": 30}',
+        }
+    )
+    legacy = compact_list_metadata(
+        {
+            "has_metadata": 1,
+            "summary_run_id": "ask-old",
+            "summary_session_id": "s1",
+            "has_response_text": 0,
+            "has_plan": 0,
+            "has_started_at": 0,
+            "has_finished_at": 0,
+            "has_duration_ms": 0,
+        }
+    )
+
+    assert complete is not None
+    assert complete["plan"] == {}
+    assert complete["duration_ms"] == 12000
+    assert complete["usage"]["total_tokens"] == 30
+    assert legacy == {"run_id": "ask-old", "session_id": "s1"}
+
+
+def test_unmirrored_run_list_matches_generated_run_id_column():
+    from daily_agent.run_lifecycle_repository import MySQLRunLifecycleRepository
+
+    class _LifecycleCursor(_FakeCursor):
+        def fetchall(self):
+            return []
+
+    cursor = _LifecycleCursor()
+    repository = MySQLRunLifecycleRepository(store_factory=lambda: _FakeStore(_FakeConnection(cursor)))
+
+    rows, total = repository.list_unmirrored_runs(
+        user_id="u1",
+        status=None,
+        session_id=None,
+        keyword=None,
+        limit=20,
+    )
+
+    assert rows == []
+    assert total == 1
+    assert "th.run_id = ar.run_id" in cursor.executions[0][0]
+    assert "JSON_EXTRACT(th.metadata_json, '$.run_id')" not in cursor.executions[0][0]
+    assert "JSON_REMOVE" not in cursor.executions[1][0]

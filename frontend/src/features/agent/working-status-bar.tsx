@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 
 import type { RunProjection } from "@/lib/stream/run-projection";
+import { cn } from "@/lib/utils";
 
 interface WorkingStatusBarProps {
   projection: RunProjection | null;
@@ -34,33 +35,50 @@ export function WorkingStatusBar({ projection }: WorkingStatusBarProps) {
   const label = phaseLabels[phase] ?? "处理中";
   const action = state?.current_action || statusAction(projection.status);
   const Icon = statusIcon(projection.status);
+  const isLive = projection.status === "running" || projection.status === "responding";
 
   return (
     <section
       aria-live="polite"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-muted/40 px-4 py-2.5 text-sm"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/75 bg-muted/25 px-4 py-2 text-xs backdrop-blur-md transition-colors"
     >
-      <span className="flex min-w-0 items-center gap-2 font-medium">
-        <Icon
-          aria-hidden="true"
-          className={projection.status === "running" || projection.status === "responding"
-            ? "size-4 animate-spin text-primary"
-            : "size-4 text-primary"}
-        />
-        <span>{label}</span>
-      </span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{action}</span>
-      {budget?.tool_calls !== undefined ? (
-        <span className="tabular-nums text-xs text-muted-foreground">
-          工具调用 {budget.tool_calls} 次
-          {budget.tool_call_limit === undefined ? null : ` · 上限 ${budget.tool_call_limit} 次`}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium shadow-2xs",
+            isLive
+              ? "border border-sky-500/30 bg-sky-500/12 text-primary"
+              : projection.status === "completed"
+                ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : projection.status === "failed"
+                  ? "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                  : "border border-border/70 bg-background/80 text-muted-foreground",
+          )}
+        >
+          <Icon
+            aria-hidden="true"
+            className={cn("size-3.5", isLive && "animate-spin text-primary")}
+          />
+          <span className="font-semibold">{label}</span>
         </span>
-      ) : null}
-      {budget?.elapsed_seconds !== undefined ? (
-        <span className="tabular-nums text-xs text-muted-foreground">
-          {budget.elapsed_seconds}s
+        <span className="min-w-0 truncate font-medium text-muted-foreground/90">
+          {action}
         </span>
-      ) : null}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {budget?.tool_calls !== undefined ? (
+          <span className="inline-flex items-center rounded-lg border border-border bg-card/90 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground shadow-2xs">
+            工具调用 {budget.tool_calls} 次
+            {budget.tool_call_limit === undefined ? null : ` · 上限 ${budget.tool_call_limit} 次`}
+          </span>
+        ) : null}
+        {budget?.elapsed_seconds !== undefined ? (
+          <span className="inline-flex items-center rounded-lg border border-border bg-card/90 px-2 py-0.5 font-mono text-[11px] text-muted-foreground shadow-2xs">
+            {budget.elapsed_seconds}s
+          </span>
+        ) : null}
+      </div>
     </section>
   );
 }

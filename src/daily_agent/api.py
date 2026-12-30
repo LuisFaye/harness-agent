@@ -28,7 +28,6 @@ from daily_agent.artifact_models import ArtifactPublic
 from daily_agent.artifact_routes import register_artifact_routes
 from daily_agent.artifact_service import ArtifactService
 from daily_agent.attachment_service import AttachmentService, MAX_ATTACHMENT_BYTES
-from daily_agent.model_provider import model_supports_vision
 from daily_agent.capability_routes import register_capability_routes
 from daily_agent.config import DEFAULT_CONTEXT_TOKEN_BUDGET
 from daily_agent.database_connections import (
@@ -39,6 +38,22 @@ from daily_agent.database_connections import (
 from daily_agent.errors import DailyAgentError, ErrorPayload, MemoryError as DailyAgentMemoryError
 from daily_agent.logging_setup import bind_log_context, clear_log_context, log_level_name, setup_logging
 from daily_agent.memory import DEFAULT_SESSION_ID, DEFAULT_USER_ID
+from daily_agent.memory_routes import register_memory_routes
+from daily_agent.services.memory_management_service import MemoryManagementService
+from daily_agent.automation_routes import register_automation_routes
+from daily_agent.automation_store import AutomationStore
+from daily_agent.agent_profile_routes import register_agent_profile_routes
+from daily_agent.governance_routes import register_governance_routes
+from daily_agent.project_routes import register_project_routes
+from daily_agent.project_space import ProjectSpaceStore
+from daily_agent.services.agent_profiles import AgentProfileStore
+from daily_agent.services.runtime_capabilities import (
+    CollaborationFeatureFlags,
+    build_runtime_capabilities,
+)
+from daily_agent.services.team_runner import TeamCollaborationRunner
+from daily_agent.task_routes import register_task_routes
+from daily_agent.task_store import TaskStore
 from daily_agent.run_activity import register_run_activity_route
 from daily_agent.run_models import (
     RunCancelRequest,
@@ -75,7 +90,9 @@ from daily_agent.web_assets import (
     frontend_build_metadata,
     mount_workbench_frontends,
 )
-from daily_agent.user_workspace import resolve_user_workspace_path
+from daily_agent.user_workspace import resolve_user_workspace_path, user_workspace_root
+from daily_agent.services.task_dispatch_service import TaskWorkflowDispatcher
+from daily_agent.task_store import TaskConflictError
 WEB_DIR = Path(__file__).resolve().parent / "web"
 NEXT_WEB_DIR = Path(__file__).resolve().parent / "web_dist"
 logger = logging.getLogger(__name__)
@@ -225,6 +242,15 @@ def create_app(
         attachment_service: AttachmentService | None = None,
         artifact_service: ArtifactService | None = None,
         auth_service: AuthService | None = None,
+        memory_management_service: MemoryManagementService | None = None,
+        task_store: TaskStore | None = None,
+        automation_store: AutomationStore | None = None,
+        project_store: ProjectSpaceStore | None = None,
+        deliverable_version_store: Any | None = None,
+        automation_executor_enabled: bool = True,
+        profile_store: AgentProfileStore | None = None,
+        collaboration_flags: CollaborationFeatureFlags | None = None,
+        team_runner: TeamCollaborationRunner | None = None,
         app_context: ApplicationContext | None = None,
 ) -> FastAPI:
     """组装 API 应用。
@@ -306,6 +332,117 @@ def create_app(
         auth_service=auth_service,
         legacy_user_claimers=[attachment_service.claim_legacy_user, artifact_service.claim_legacy_user],
     )
+    register_memory_routes(app, memory_management_service=memory_management_service)
+    resolved_task_store = task_store or TaskStore()
+    resolved_automation_store = automation_store or AutomationStore()
+    resolved_project_store = project_store or ProjectSpaceStore()
+
+    def _check_project_access(uid: str, pid: str) -> bool:
+        try:
+            resolved_project_store.get_project(pid, user_id=uid)
+            return True
+        except Exception:
+            return False
+
+    from daily_agent.artifact_versions import DeliverableVersionStore as _DeliverableVersionStore
+    from daily_agent.automation_executor import AutomationExecutor as _AutomationExecutor
+    from daily_agent.tool_governance import ToolGovernanceManager as _ToolGovernanceManager
+
+    deliverable_version_store = deliverable_version_store or _DeliverableVersionStore()
+    deliverable_version_store.project_access_checker = _check_project_access
+    if isinstance(artifact_service, ArtifactService):
+        artifact_service.project_access_checker = _check_project_access
+
+    def run_followup(task, item):
+        if task.project_id and not _check_project_access(task.user_id, task.project_id):
+            raise PermissionError("项目权限失效")
+        result = ask_service.run(
+            **chat_options(task.project_id),
+            query=item["content"], user_id=task.user_id, session_id=task.session_id,
+            run_id=generate_run_id("ask"), attachment_ids=[],
+        )
+        if result.execution.status != "success":
+            raise ValueError("独立追问未完成")
+        return result.execution.response_text
+
+    governance_manager = _ToolGovernanceManager()
+    resolved_profile_store = profile_store or AgentProfileStore()
+    resolved_team_runner = team_runner or TeamCollaborationRunner(
+        task_store=resolved_task_store,
+        attachment_service=attachment_service,
+        profile_store=resolved_profile_store,
+        governance_manager=governance_manager,
+        flags=collaboration_flags,
+        settings=app_context.settings,
+    )
+
+    task_dispatcher = TaskWorkflowDispatcher(
+        followup_handler=run_followup,
+        task_store=resolved_task_store,
+        attachment_service=attachment_service,
+        artifact_service=artifact_service,
+        workspace_root_resolver=lambda uid: (
+            artifact_service.workspace_root if artifact_service and getattr(artifact_service, "workspace_root", None) else user_workspace_root(uid)
+        ),
+        project_access_checker=_check_project_access,
+        deliverable_version_store=deliverable_version_store,
+        team_runner=resolved_team_runner,
+        profile_store=resolved_profile_store,
+        collaboration_flags=collaboration_flags,
+    )
+    from daily_agent.chat_runtime import model_pool
+    from daily_agent.config import load_config_file, load_settings
+
+    if isinstance(ask_service, AskService):
+        ask_service.runtime = (resolved_project_store, attachment_service, governance_manager, app_context.settings)
+
+    def chat_options(project_id, permission_mode="ask"):
+        return (
+            {"project_id": project_id, "permission_mode": permission_mode}
+            if isinstance(ask_service, AskService)
+            else {}
+        )
+
+    def vision_available():
+        return any(
+            m.supports_vision
+            for m in model_pool(load_settings(paths=app_context.paths), load_config_file(paths=app_context.paths).get("model", {})).models
+        )
+
+    automation_executor = _AutomationExecutor(
+        automation_store=resolved_automation_store,
+        task_store=resolved_task_store,
+        artifact_service=artifact_service,
+        project_store=resolved_project_store,
+        governance_manager=governance_manager,
+        input_version_resolver=task_dispatcher.automation_input_versions,
+        runner_callback=(task_dispatcher.build_automation_runner() if automation_executor_enabled else None),
+    )
+    register_task_routes(
+        app,
+        task_store=resolved_task_store,
+        project_access_checker=_check_project_access,
+        task_dispatcher=task_dispatcher,
+        automation_executor=automation_executor,
+    )
+    register_automation_routes(
+        app,
+        automation_store_factory=lambda: resolved_automation_store,
+        executor_factory=lambda: automation_executor,
+        task_store_factory=lambda: resolved_task_store,
+    )
+    register_project_routes(app, project_store_factory=lambda: resolved_project_store)
+    register_governance_routes(
+        app,
+        task_store_factory=lambda: resolved_task_store,
+        governance_manager=governance_manager,
+        collaboration_flags=collaboration_flags,
+    )
+    register_agent_profile_routes(
+        app,
+        profile_store=resolved_profile_store,
+        collaboration_flags=collaboration_flags,
+    )
     @app.exception_handler(DailyAgentMemoryError)
     async def handle_daily_agent_memory_error(request, exc: DailyAgentMemoryError):
         logger.error("DailyAgentMemoryError: %s %s - %s", request.method, request.url.path, exc, exc_info=True)
@@ -331,6 +468,16 @@ def create_app(
     @app.get("/health", summary="检查服务是否存活")
     def health():
         return {"status": "ok"}
+
+    @app.get("/runtime/capabilities", summary="查询当前服务版本与可用协作能力（普通登录可读，不含敏感运维路径）")
+    def runtime_capabilities(user: AuthenticatedUser = Depends(require_user)):
+        return build_runtime_capabilities(
+            user=user,
+            workspace_root=app_context.paths.workspace_root,
+            frontend_dir=NEXT_WEB_DIR,
+            flags=collaboration_flags,
+            has_team_runner=resolved_team_runner is not None,
+        )
 
     @app.get("/health/details", summary="查看服务详细健康状态")
     def health_details(_: AuthenticatedUser = Depends(require_owner)):
@@ -361,6 +508,16 @@ def create_app(
             user_id=user.id,
             session_id=session_id,
         )
+        # 仅在文件解析成功后由可信上传入口投递去重事件（R11）
+        if record.parse_status != "error" and automation_executor.is_ready:
+            try:
+                automation_executor.handle_event(
+                    user_id=user.id,
+                    event_type="file_uploaded",
+                    event_id=f"attachment:{record.id}",
+                )
+            except Exception:
+                logger.warning("上传完成自动触发事件处理失败（已忽略，不影响上传）：attachment_id=%s", record.id)
         return record.to_public_dict(include_text=True)
     @app.get("/attachments")
     def list_attachments(
@@ -381,6 +538,52 @@ def create_app(
     ):
         record = attachment_service.get(attachment_id, user_id=user.id, session_id=session_id)
         return FileResponse(record.storage_path, media_type=record.content_type, filename=record.filename)
+    def record_workflow(request, run_id, outcome):
+        if isinstance(ask_service, AskService) and not outcome.deduped:
+            from daily_agent.services.conversation_recording import record_conversation_safely
+            record_conversation_safely(
+                store_factory=ask_service.store_factory, user_id=request.user_id, session_id=request.session_id,
+                user_input=request.query, assistant_output=outcome.response_text, run_id=run_id,
+                suppress_user_message=request.suppress_user_message, user_message_persisted=True,
+                attachment_ids=request.attachment_ids,
+            )
+
+    def prepare_workflow(request, run_id):
+        from daily_agent.project_space import UNCATEGORIZED_PROJECT_ID
+        from daily_agent.task_store import TaskNotFoundError
+        try:
+            resolved_project_store.require_session_access(request.session_id, user_id=request.user_id)
+            pid = resolved_project_store.get_session_project_id(request.session_id, user_id=request.user_id)
+            if pid != UNCATEGORIZED_PROJECT_ID:
+                if request.project_id is not None and request.project_id != pid:
+                    raise PermissionError("项目与当前会话不一致。")
+                request.project_id = pid
+            if request.project_id and not _check_project_access(request.user_id, request.project_id):
+                raise PermissionError("无权访问该项目。")
+            if request.task_id:
+                task = resolved_task_store.get_task(request.task_id, user_id=request.user_id)
+                if task.session_id != request.session_id or task.project_id != request.project_id:
+                    raise PermissionError("会话或项目与任务不匹配。")
+                return None
+            outcome = task_dispatcher.try_handle_chat_request(
+                query=request.query, user_id=request.user_id, session_id=request.session_id, run_id=run_id,
+                attachment_ids=request.attachment_ids, client_request_id=request.client_request_id,
+                project_id=request.project_id,
+                execution_preference=request.execution_preference,
+                profile_id=request.profile_id,
+                prepare_only=True,
+            )
+            if outcome.handled and outcome.task and not outcome.deduped:
+                request.task_id = outcome.task.task_id
+                return None
+            return outcome if outcome.handled else None
+        except TaskNotFoundError as exc:
+            raise HTTPException(404, detail=str(exc)) from exc
+        except TaskConflictError as exc:
+            raise HTTPException(409, detail={"code":"task_conflict", "message":str(exc)}) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, detail=str(exc)) from exc
+
     # 聊天与规则规划。
     @app.post("/ask")
     def ask(request: AskRequest, user: AuthenticatedUser = Depends(require_user)):
@@ -395,13 +598,15 @@ def create_app(
             request.query = effective_query
             request_run_id = generate_run_id("ask")
             sequencer = StreamEventSequencer(request_run_id)
+            prepared = None if exposed_credentials else prepare_workflow(request, request_run_id)
+            is_known_dup_req = bool(prepared and prepared.deduped)
             try:
                 run_lifecycle_service.start_run(
                     run_id=request_run_id,
                     user_id=request.user_id,
                     session_id=request.session_id,
                     query_text=request.query,
-                    persist_user_message=not request.suppress_user_message,
+                    persist_user_message=(not request.suppress_user_message and not is_known_dup_req),
                     attachment_ids=request.attachment_ids,
                 )
                 run_lifecycle_service.record_event(sequencer.next("run_started", {"status": "running"}))
@@ -410,7 +615,72 @@ def create_app(
                     status_code=503,
                     detail={"code": "run_store_unavailable", "message": str(exc)},
                 ) from exc
-            vision_enabled = model_supports_vision(app_context.settings.model_id)
+            try:
+                dispatch_outcome = prepared or task_dispatcher.try_handle_chat_request(
+                    query=request.query,
+                    user_id=request.user_id,
+                    session_id=request.session_id,
+                    run_id=request_run_id,
+                    attachment_ids=request.attachment_ids,
+                    client_request_id=request.client_request_id,
+                    project_id=request.project_id,
+                    task_id=request.task_id,
+                    execution_preference=request.execution_preference,
+                    profile_id=request.profile_id,
+                    emit_trace=lambda trace: run_lifecycle_service.record_event(sequencer.next("trace_updated", {"trace": trace})),
+                    cancellation_check=lambda: run_lifecycle_service.is_cancel_requested(request_run_id, user_id=request.user_id),
+                )
+            except Exception as exc:
+                failure = _error_payload_from_exception(exc, request_run_id)
+                run_lifecycle_service.fail_run(run_id=request_run_id, user_id=request.user_id,
+                    error_payload=failure, terminal_event=sequencer.next("run_failed", failure))
+                if isinstance(exc, (TaskConflictError, PermissionError)):
+                    raise HTTPException(409 if isinstance(exc, TaskConflictError) else 403, detail=str(exc)) from exc
+                raise
+
+            if dispatch_outcome.handled:
+                record_workflow(request, request_run_id, dispatch_outcome)
+                serialized_workflow = {
+                    "run_id": request_run_id,
+                    "session_id": request.session_id,
+                    "status": dispatch_outcome.status,
+                    "response_text": dispatch_outcome.response_text,
+                    "stop_reason": dispatch_outcome.stop_reason,
+                    "missing_info": list(dispatch_outcome.missing_info or []),
+                    "execution_source": dispatch_outcome.execution_source,
+                    "task_id": dispatch_outcome.task.task_id if dispatch_outcome.task else None,
+                    "task": resolved_task_store.public_task(dispatch_outcome.task) if dispatch_outcome.task else None,
+                    "artifact_ids": list(dispatch_outcome.artifact_ids or []),
+                    "deduped": dispatch_outcome.deduped,
+                    "queued_followups": list(dispatch_outcome.queued_followups or []),
+                    "s1_metrics": dispatch_outcome.workflow_result.s1_metrics if dispatch_outcome.workflow_result else None,
+                    "s6_report": (
+                        dispatch_outcome.workflow_result.s6_report
+                        if dispatch_outcome.workflow_result
+                        else (dispatch_outcome.team_result.s6_report if dispatch_outcome.team_result else None)
+                    ),
+                    "usage_summary": dispatch_outcome.team_result.usage_summary if dispatch_outcome.team_result else None,
+                }
+                run_lifecycle_service.record_event(
+                    sequencer.next(
+                        "response_completed",
+                        {
+                            "text": dispatch_outcome.response_text,
+                            "task_id": serialized_workflow["task_id"],
+                        },
+                    )
+                )
+                serialized_workflow, _ = run_lifecycle_service.complete_run(
+                    run_id=request_run_id,
+                    user_id=request.user_id,
+                    result=serialized_workflow,
+                    terminal_event_factory=lambda event_type, final_result: sequencer.next(
+                        event_type,
+                        _terminal_event_payload(event_type, final_result),
+                    ),
+                )
+                return serialized_workflow
+            vision_enabled = vision_available()
             attachment_context, attachment_images = _prepare_attachment_inputs(
                 attachment_service,
                 request.attachment_ids,
@@ -441,6 +711,7 @@ def create_app(
                     )
                     return serialized_result
                 result = ask_service.run(
+                    **chat_options(request.project_id, request.permission_mode),
                     query=request.query,
                     user_id=request.user_id,
                     session_id=request.session_id,
@@ -503,13 +774,15 @@ def create_app(
             message_queue = StreamDelivery()
             sequencer = StreamEventSequencer(request_run_id)
             stream_state: dict[str, object] = {"response_started": False, "response_replace_text": None}
+            prepared = None if exposed_credentials else prepare_workflow(request, request_run_id)
+            is_known_dup_stream_req = bool(prepared and prepared.deduped)
             try:
                 run_lifecycle_service.start_run(
                     run_id=request_run_id,
                     user_id=request.user_id,
                     session_id=request.session_id,
                     query_text=request.query,
-                    persist_user_message=not request.suppress_user_message,
+                    persist_user_message=(not request.suppress_user_message and not is_known_dup_stream_req),
                     attachment_ids=request.attachment_ids,
                 )
             except DailyAgentMemoryError as exc:
@@ -599,7 +872,67 @@ def create_app(
                         )
                         message_queue.put(terminal_event.to_ndjson())
                         return
-                    vision_enabled = model_supports_vision(app_context.settings.model_id)
+                    dispatch_outcome = prepared or task_dispatcher.try_handle_chat_request(
+                        query=request.query,
+                        user_id=request.user_id,
+                        session_id=request.session_id,
+                        run_id=request_run_id,
+                        attachment_ids=request.attachment_ids,
+                        client_request_id=request.client_request_id,
+                        project_id=request.project_id,
+                        task_id=request.task_id,
+                        execution_preference=request.execution_preference,
+                        profile_id=request.profile_id,
+                        cancellation_check=lambda: run_lifecycle_service.is_cancel_requested(request_run_id, user_id=request.user_id),
+                        emit_trace=lambda trace: enqueue_event("trace_updated", {"trace": trace}),
+                        emit_status=lambda state: emit_stream_event("status_updated", {"state": state}),
+                        emit_delta=lambda chunk: emit_stream_event("response_delta", {"delta": chunk}),
+                    )
+                    if dispatch_outcome.handled:
+                        record_workflow(request, request_run_id, dispatch_outcome)
+                        serialized_workflow = {
+                            "run_id": request_run_id,
+                            "session_id": request.session_id,
+                            "status": dispatch_outcome.status,
+                            "response_text": dispatch_outcome.response_text,
+                            "stop_reason": dispatch_outcome.stop_reason,
+                            "missing_info": list(dispatch_outcome.missing_info or []),
+                            "execution_source": dispatch_outcome.execution_source,
+                            "task_id": dispatch_outcome.task.task_id if dispatch_outcome.task else None,
+                            "task": resolved_task_store.public_task(dispatch_outcome.task) if dispatch_outcome.task else None,
+                            "artifact_ids": list(dispatch_outcome.artifact_ids or []),
+                            "deduped": dispatch_outcome.deduped,
+                            "queued_followups": list(dispatch_outcome.queued_followups or []),
+                            "s1_metrics": dispatch_outcome.workflow_result.s1_metrics if dispatch_outcome.workflow_result else None,
+                            "s6_report": (
+                                dispatch_outcome.workflow_result.s6_report
+                                if dispatch_outcome.workflow_result
+                                else (dispatch_outcome.team_result.s6_report if dispatch_outcome.team_result else None)
+                            ),
+                            "usage_summary": dispatch_outcome.team_result.usage_summary if dispatch_outcome.team_result else None,
+                        }
+                        emit_response_text(dispatch_outcome.response_text)
+                        if dispatch_outcome.status in {"needs_input", "needs_confirmation", "needs_verification"}:
+                            enqueue_event(
+                                "run_waiting",
+                                {
+                                    "status": dispatch_outcome.status,
+                                    "missing_info": list(dispatch_outcome.missing_info or []),
+                                    "task_id": serialized_workflow["task_id"],
+                                },
+                            )
+                        serialized_workflow, terminal_event = run_lifecycle_service.complete_run(
+                            run_id=request_run_id,
+                            user_id=request.user_id,
+                            result=serialized_workflow,
+                            terminal_event_factory=lambda event_type, final_result: sequencer.next(
+                                event_type,
+                                _terminal_event_payload(event_type, final_result),
+                            ),
+                        )
+                        message_queue.put(terminal_event.to_ndjson())
+                        return
+                    vision_enabled = vision_available()
                     attachment_context, attachment_images = _prepare_attachment_inputs(
                         attachment_service,
                         request.attachment_ids,
@@ -610,6 +943,7 @@ def create_app(
                     # 客户端回显去重在 AskService 里完成（那里才有原生历史）。
                     extra_context = attachment_context
                     result = ask_service.run(
+                        **chat_options(request.project_id, request.permission_mode),
                         query=request.query,
                         user_id=request.user_id,
                         session_id=request.session_id,
@@ -977,6 +1311,13 @@ def create_app(
                 status_code=404,
                 detail={"code": "run_not_found", "message": "当前用户下没有找到这次运行。"},
             )
+        # 同步向关联的协作或工作流任务下发取消信号（5.2 约定：单次运行取消与业务任务取消共用停止逻辑）
+        try:
+            for active_task in resolved_task_store.list_tasks(user_id=user.id, limit=30):
+                if active_task.message_run_id == run_id and active_task.status not in {"completed", "failed", "cancelled"}:
+                    resolved_task_store.cancel_task(active_task.task_id, user_id=user.id, reason="用户通过运行取消接口停止")
+        except Exception:
+            logger.debug("关联任务取消同步忽略：run_id=%s", run_id)
         return payload
     @app.get("/prefs")
     def list_prefs(user: AuthenticatedUser = Depends(require_user)):
@@ -1035,7 +1376,12 @@ def create_app(
         mcp_service=mcp_service,
         database_service=database_connection_service,
     )
-    register_artifact_routes(app, artifact_service=artifact_service)
+    register_artifact_routes(
+        app,
+        artifact_service=artifact_service,
+        deliverable_version_store=deliverable_version_store,
+        attachment_service=attachment_service,
+    )
     register_sharing_routes(app, sharing_service=sharing_service, artifact_service=artifact_service)
     @app.get("/settings/model")
     def get_model_settings(_: AuthenticatedUser = Depends(require_owner)):
@@ -1147,3 +1493,7 @@ def run() -> None:
     # 在 API 对外监听的同时后台加载模型运行时，避免第一条普通消息承担冷启动等待。
     threading.Thread(target=prewarm_agent_runtime, name="agent-runtime-warmup", daemon=True).start()
     uvicorn.run("daily_agent.api:app", host="127.0.0.1", port=api_port(), reload=False)
+
+
+if __name__ == "__main__":
+    run()

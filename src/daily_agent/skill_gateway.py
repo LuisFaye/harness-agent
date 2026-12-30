@@ -51,6 +51,8 @@ class SkillGateway:
                 return SkillRouteMatch(skill=skill, session=pending, is_continuation=True)
             self.session_store.clear(user_id=user_id, session_id=session_id)
 
+        if not _leading_slash_command(query):
+            return None
         candidates = [item for item in self.catalog.enabled_skill_records() if item.execution]
         if not candidates:
             return None

@@ -7,10 +7,12 @@
 
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Path as PathParam, Query
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from daily_agent.auth_dependencies import require_user
 from daily_agent.auth_models import AuthenticatedUser
@@ -25,10 +27,30 @@ from daily_agent.artifact_service import (
     ArtifactService,
     ArtifactValidationError,
 )
+from daily_agent.artifact_versions import DeliverableVersionStore
+from daily_agent.deep_file_reader import DeepFileAccessError, DeepFileReader
 
 
-def register_artifact_routes(app: FastAPI, artifact_service: ArtifactService) -> None:
-    """在 app 上注册 Artifact 的五个 REST 接口。"""
+class DeliverableRollbackRequest(BaseModel):
+    target_version: int = Field(..., ge=1)
+    run_id: str | None = None
+
+
+class AttachmentAggregateRequest(BaseModel):
+    file_version: str = Field(..., min_length=1, max_length=64)
+    value_column_name: str = Field(..., min_length=1, max_length=120)
+    sheet_names: list[str] | None = None
+    max_rows_before_interrupt: int | None = None
+
+
+def register_artifact_routes(
+    app: FastAPI,
+    artifact_service: ArtifactService,
+    *,
+    deliverable_version_store: DeliverableVersionStore | None = None,
+    attachment_service: Any | None = None,
+) -> None:
+    """在 app 上注册 Artifact、交付物多版本与深读 REST 接口（R14）。"""
 
     def _not_found(exc: ArtifactNotFoundError) -> HTTPException:
         """所有权校验失败或记录不存在统一返回 404，避免泄露记录是否存在。"""
@@ -38,7 +60,9 @@ def register_artifact_routes(app: FastAPI, artifact_service: ArtifactService) ->
         )
 
     def _public(record) -> ArtifactPublic:
-        return ArtifactPublic(**record.to_public_dict())
+        alias = f"deliv-{record.session_id}-{record.artifact_id}"
+        resolved = version_store.resolve_id(alias, user_id=record.user_id)
+        return ArtifactPublic(**record.to_public_dict(), deliverable_id=resolved if resolved != alias else None)
 
     @app.get(
         "/artifacts",
@@ -232,3 +256,150 @@ def register_artifact_routes(app: FastAPI, artifact_service: ArtifactService) ->
                 detail={"code": "artifact_invalid", "message": str(exc)},
             ) from exc
         return ArtifactDeleteResponse(**result)
+
+    # ---------------- R14：逻辑交付物多版本、对比与安全回退接口 ----------------
+    version_store = deliverable_version_store or DeliverableVersionStore()
+
+    @app.get("/deliverables/{deliverable_id}/versions", tags=["deliverables"], summary="查询逻辑交付物的完整版本历史（按所有权隔离）")
+    def list_deliverable_versions(
+        deliverable_id: str,
+        user: AuthenticatedUser = Depends(require_user),
+    ):
+        try:
+            deliverable_id = version_store.resolve_id(deliverable_id, user_id=user.id)
+            versions = version_store.list_versions(deliverable_id, user_id=user.id)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={"code": "deliverable_forbidden", "message": str(exc)}) from exc
+        return {
+            "deliverable_id": deliverable_id,
+            "items": [v.to_public_dict() for v in versions],
+            "total": len(versions),
+        }
+
+    @app.get("/deliverables/{deliverable_id}/versions/{version}/download", tags=["deliverables"], summary="按版本下载交付物文件")
+    def download_deliverable_version(
+        deliverable_id: str,
+        version: int,
+        user: AuthenticatedUser = Depends(require_user),
+    ):
+        try:
+            deliverable_id = version_store.resolve_id(deliverable_id, user_id=user.id)
+            raw, rec = version_store.download_version(deliverable_id, version, user_id=user.id)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={"code": "deliverable_forbidden", "message": str(exc)}) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail={"code": "deliverable_version_not_found", "message": str(exc)}) from exc
+        quoted = quote(rec.filename)
+        disposition = f"attachment; filename*=utf-8''{quoted}" if quoted != rec.filename else f'attachment; filename="{rec.filename}"'
+        return Response(content=raw, media_type="application/octet-stream", headers={"content-disposition": disposition})
+
+    @app.get("/deliverables/{deliverable_id}/diff", tags=["deliverables"], summary="对比同一交付物的两个版本")
+    def diff_deliverable_versions(
+        deliverable_id: str,
+        from_version: int = Query(..., ge=1),
+        to_version: int = Query(..., ge=1),
+        user: AuthenticatedUser = Depends(require_user),
+    ):
+        try:
+            deliverable_id = version_store.resolve_id(deliverable_id, user_id=user.id)
+            return version_store.diff_versions(
+                deliverable_id,
+                from_version=from_version,
+                to_version=to_version,
+                user_id=user.id,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={"code": "deliverable_forbidden", "message": str(exc)}) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail={"code": "deliverable_version_not_found", "message": str(exc)}) from exc
+
+    @app.post("/deliverables/{deliverable_id}/rollback", tags=["deliverables"], summary="回退交付物并生成新版本（保留历史版本）")
+    def rollback_deliverable_version(
+        deliverable_id: str,
+        payload: DeliverableRollbackRequest,
+        user: AuthenticatedUser = Depends(require_user),
+    ):
+        try:
+            deliverable_id = version_store.resolve_id(deliverable_id, user_id=user.id)
+            new_ver = version_store.rollback_to_version(
+                deliverable_id,
+                target_version=payload.target_version,
+                run_id=payload.run_id or f"rollback-v{payload.target_version}",
+                user_id=user.id,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={"code": "deliverable_forbidden", "message": str(exc)}) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail={"code": "deliverable_version_not_found", "message": str(exc)}) from exc
+        return {"version": new_ver.to_public_dict()}
+
+    # ---------------- R14：上传附件按需深读与全量程序汇总接口 ----------------
+    if attachment_service is not None:
+        deep_reader = DeepFileReader(attachment_service=attachment_service)
+
+        @app.get("/attachments/{attachment_id}/outline", tags=["attachments"], summary="获取已上传附件的目录、页数或工作表清单（R14）")
+        def attachment_outline(
+            attachment_id: str,
+            user: AuthenticatedUser = Depends(require_user),
+        ):
+            try:
+                return deep_reader.inspect_outline(attachment_id, user_id=user.id)
+            except DeepFileAccessError as exc:
+                raise HTTPException(status_code=403, detail={"code": "attachment_forbidden", "message": str(exc)}) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail={"code": "attachment_outline_error", "message": str(exc)}) from exc
+
+        @app.get("/attachments/{attachment_id}/read", tags=["attachments"], summary="按页码或工作表行范围深读附件（R14）")
+        def attachment_deep_read(
+            attachment_id: str,
+            file_version: str = Query(..., min_length=1),
+            start_page: int | None = Query(default=None, ge=1),
+            end_page: int | None = Query(default=None, ge=1),
+            sheet_name: str | None = Query(default=None),
+            start_row: int = Query(default=1, ge=1),
+            end_row: int = Query(default=200, ge=1),
+            user: AuthenticatedUser = Depends(require_user),
+        ):
+            try:
+                if sheet_name is not None:
+                    return deep_reader.read_excel_range(
+                        attachment_id,
+                        user_id=user.id,
+                        file_version=file_version,
+                        sheet_name=sheet_name,
+                        start_row=start_row,
+                        end_row=end_row,
+                    )
+                if start_page is not None:
+                    return deep_reader.read_pdf_pages(
+                        attachment_id,
+                        user_id=user.id,
+                        file_version=file_version,
+                        start_page=start_page,
+                        end_page=end_page or start_page,
+                    )
+                raise ValueError("必须提供 sheet_name（Excel）或 start_page（PDF）参数。")
+            except DeepFileAccessError as exc:
+                raise HTTPException(status_code=403, detail={"code": "attachment_forbidden", "message": str(exc)}) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail={"code": "attachment_read_error", "message": str(exc)}) from exc
+
+        @app.post("/attachments/{attachment_id}/aggregate", tags=["attachments"], summary="对已上传 Excel 执行全量程序聚合与缺失范围汇报（R14）")
+        def attachment_aggregate(
+            attachment_id: str,
+            payload: AttachmentAggregateRequest,
+            user: AuthenticatedUser = Depends(require_user),
+        ):
+            try:
+                return deep_reader.aggregate_excel_full(
+                    attachment_id,
+                    user_id=user.id,
+                    file_version=payload.file_version,
+                    value_column_name=payload.value_column_name,
+                    sheet_names=payload.sheet_names,
+                    max_rows_before_interrupt=payload.max_rows_before_interrupt,
+                )
+            except DeepFileAccessError as exc:
+                raise HTTPException(status_code=403, detail={"code": "attachment_forbidden", "message": str(exc)}) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail={"code": "attachment_aggregate_error", "message": str(exc)}) from exc

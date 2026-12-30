@@ -11,9 +11,9 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { SkillSummary } from "@/lib/api/management-schemas";
 
-import { compactCapabilityText, compatibilityLabel } from "./capability-format";
+import { compactCapabilityText, compatibilityLabel, sourceTypeLabel } from "./capability-format";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 12;
 
 type StatusFilter = "all" | "callable" | "enabled" | "disabled";
 
@@ -124,7 +124,7 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
             className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <input
-            className="min-h-10.5 w-full rounded-xl border border-border bg-card pr-3 pl-9.5 text-sm text-foreground shadow-2xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+            className="h-9 w-full rounded-lg border border-border bg-card pr-3 pl-9 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
             onChange={(event) => changeFilter(() => setKeyword(event.target.value))}
             placeholder="搜索名称、说明或能力…"
             type="search"
@@ -135,7 +135,7 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
           <span className="sr-only">按状态筛选 Skill</span>
           <select
             aria-label="按状态筛选"
-            className="min-h-10.5 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground shadow-2xs outline-none transition-all focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+            className="workbench-select h-9 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
             onChange={(event) => changeFilter(() => setStatus(event.target.value as StatusFilter))}
             value={status}
           >
@@ -149,12 +149,12 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
           <span className="sr-only">按来源筛选 Skill</span>
           <select
             aria-label="按来源筛选"
-            className="min-h-10.5 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground shadow-2xs outline-none transition-all focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25"
+            className="workbench-select h-9 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-input focus-visible:ring-2 focus-visible:ring-ring/25"
             onChange={(event) => changeFilter(() => setSource(event.target.value))}
             value={source}
           >
             <option value="all">全部来源</option>
-            {sources.map((item) => <option key={item} value={item}>{item}</option>)}
+            {sources.map((item) => <option key={item} value={item}>{sourceTypeLabel(item)}</option>)}
           </select>
         </label>
       </div>
@@ -175,10 +175,10 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
           </div>
         </div>
       ) : visibleItems.length ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleItems.map((item) => (
             <button
-              className="group flex h-full min-h-44 flex-col rounded-2xl border border-border/85 bg-card p-4.5 text-left shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+              className="group flex h-full min-h-40 flex-col rounded-xl border border-border bg-card p-4 text-left transition-colors duration-140 hover:border-input hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               key={item.name}
               onClick={() => onSelect(item)}
               type="button"
@@ -203,7 +203,7 @@ export function SkillsPanel({ items, importing, onImport, onSelect }: SkillsPane
                 {compactCapabilityText(item.description || "暂无说明", 130)}
               </p>
               <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border/60 pt-3.5 text-xs text-muted-foreground">
-                <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">{item.source}</span>
+                <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">{sourceTypeLabel(item.source)}</span>
                 <span className="rounded-lg border border-border/75 bg-muted/55 px-2 py-0.5 font-medium text-secondary-foreground">
                   {compatibilityLabel(item.compatibility.status)}
                 </span>

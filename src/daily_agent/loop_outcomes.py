@@ -37,10 +37,19 @@ def needs_input_result(result: ExecutionResult) -> ExecutionResult:
 def should_report_missing_tool_call(query: str, result: ExecutionResult) -> bool:
     if result.status != SUCCESS or result.observations or not str(query or "").strip():
         return False
+    if _query_asks_capability(query):
+        return False
     return _query_requires_lookup(query) or any(
         token in result.response_text.strip()
         for token in ("我来帮你查询", "我现在帮你", "让我查", "打开百度", "打开搜索")
     )
+
+
+def should_accept_unavailable_tool_explanation(result: ExecutionResult) -> bool:
+    """强制补调工具后，如果模型明确说明当前没有对应能力，就接受这次说明。"""
+    if result.status != SUCCESS or result.observations:
+        return False
+    return _response_explains_unavailable_capability(result.response_text)
 
 
 def missing_tool_call_result(query: str, result: ExecutionResult) -> ExecutionResult:
@@ -73,8 +82,55 @@ def query_accepts_unavailable_result(query: str, response_text: str) -> bool:
 
 
 def _query_requires_lookup(query: str) -> bool:
+    if _query_asks_capability(query):
+        return False
     lookup_tokens = (
         "搜索", "查询", "查一下", "查下", "帮我查", "最新", "实时", "股价", "股票", "价格",
         "天气", "weather", "price", "stock", "quote",
     )
-    return any(token in str(query or "").lower() for token in lookup_tokens)
+    text = str(query or "").lower()
+    # “慢查询”是技术名词。只有明确在问概念或通用成因时才排除它，仍检查其余实时意图。
+    if any(word in text for word in ("常见原因", "一般原因", "概念", "什么是", "是什么")) and not any(
+        word in text for word in ("当前", "我的", "我们", "线上", "生产", "本地", "日志", "连接", "今天", "昨天")
+    ):
+        text = text.replace("慢查询", "")
+    return any(token in text for token in lookup_tokens)
+
+
+def _query_asks_capability(query: str) -> bool:
+    """识别“有没有某项能力”这类询问，避免把“搜索”误判成必须立刻去查外部信息。"""
+    text = "".join(str(query or "").lower().split())
+    if not text:
+        return False
+    if any(token in text for token in (
+        "帮我", "给我", "搜一下", "查一下", "搜索一下", "查询一下", "检索一下",
+    )):
+        return False
+    capability_tokens = (
+        "搜索", "联网", "工具", "能力", "接口", "技能", "mcp", "web_search", "websearch",
+        "天气查询", "查询天气",
+    )
+    if not any(token in text for token in capability_tokens):
+        return False
+    possession_tokens = (
+        "有没有", "有吗", "有么", "是否有", "是否具备", "是否支持", "支不支持", "支持吗",
+        "接入了吗", "启用了吗", "开通了吗", "有接入", "有开通", "有启用",
+    )
+    if any(token in text for token in possession_tokens):
+        return True
+    if "有" in text and text.endswith(("吗", "么", "嘛", "?", "？")):
+        return True
+    ability_tokens = ("能不能", "可不可以", "会不会", "能否", "可否")
+    return any(token in text for token in ability_tokens) and (
+        text.endswith(("吗", "么", "嘛", "?", "？")) or len(text) <= 18
+    )
+
+
+def _response_explains_unavailable_capability(response_text: str) -> bool:
+    text = str(response_text or "")
+    missing = any(token in text for token in (
+        "没有接入", "未接入", "没有启用", "未启用", "没有配置", "当前没有",
+        "没有可用", "没有专门", "不具备", "无法使用", "不可用", "没法像",
+    ))
+    capability = any(token in text for token in ("工具", "能力", "接口", "搜索", "联网"))
+    return missing and capability

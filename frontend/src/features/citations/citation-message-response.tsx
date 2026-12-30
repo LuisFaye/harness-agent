@@ -1,5 +1,5 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import { ChevronDown, ExternalLink, SearchCheck } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Globe, SearchCheck } from "lucide-react";
 import {
   Children,
   createContext,
@@ -8,12 +8,14 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
 import type { Components } from "streamdown";
 
 import { MessageResponse } from "@/components/ai-elements/message-response";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type {
   CitationBundle,
@@ -167,7 +169,7 @@ function CitationBadges({ references }: { references: CitationReference[] }) {
   return (
     <span
       aria-label="本段引用来源"
-      className="ml-1 inline-flex items-center align-middle gap-0.5 whitespace-nowrap"
+      className="ml-1.5 inline-flex items-center align-baseline gap-1 whitespace-nowrap"
       role="group"
     >
       {references.map((reference) => (
@@ -181,6 +183,21 @@ function CitationBadge({ reference }: { reference: CitationReference }) {
   const { source, number, chunks } = reference;
   const level = LEVEL_META[source.content_level];
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [copied, setCopied] = useState(false);
+
+  const fullQuoteText = chunks.map((c) => c.text).filter(Boolean).join("\n\n");
+
+  const handleCopyQuote = async () => {
+    if (!fullQuoteText) return;
+    try {
+      await navigator.clipboard.writeText(fullQuoteText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // 剪贴板不可用时静默忽略
+    }
+  };
+
   return (
     <Popover
       onOpenChange={(open) => {
@@ -192,47 +209,66 @@ function CitationBadge({ reference }: { reference: CitationReference }) {
       <PopoverTrigger
         aria-label={`查看来源 ${number}：${source.title}`}
         className={cn(
-          "relative inline-grid size-6 place-items-center rounded-md border text-[11px] font-semibold leading-none outline-none transition-colors",
-          "after:absolute after:-inset-2 after:content-[''] hover:brightness-95 focus-visible:ring-3 focus-visible:ring-ring/35",
-          level.className,
+          "relative inline-flex h-[18px] min-w-[18px] cursor-pointer items-center justify-center rounded-full px-1.5 align-baseline text-[10.5px] font-medium tracking-tight outline-none transition-all duration-150 select-none",
+          "border border-border/70 bg-muted/65 text-muted-foreground hover:border-primary/45 hover:bg-primary-soft hover:text-primary hover:shadow-2xs",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         )}
         ref={triggerRef}
       >
-        {number}
+        <span className="font-mono leading-none">{number}</span>
       </PopoverTrigger>
-      <PopoverContent align="center" className="w-[min(380px,calc(100vw-2rem))] p-0" side="top">
-        <div className="border-b p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-muted-foreground">
-                来源 {number} · {source.domain}
-              </p>
-              <p className="mt-1 text-sm font-semibold leading-5">{source.title}</p>
+      <PopoverContent align="center" className="w-[min(295px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border/80 bg-popover/95 p-0 shadow-elevated backdrop-blur-md" side="top">
+        <div className="border-b border-border/50 bg-muted/20 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] font-medium text-muted-foreground">
+              <Globe aria-hidden="true" className="size-3 shrink-0 text-primary/75" />
+              <span className="truncate">{source.domain || "外部参考"}</span>
             </div>
-            <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium", level.className)}>
+            <span className={cn("shrink-0 rounded-full border px-1.5 py-0.2 text-[9.5px] font-medium leading-none", level.className)}>
               {level.label}
             </span>
           </div>
+          <p className="mt-1 line-clamp-1 text-xs font-semibold leading-tight text-foreground" title={source.title}>
+            {source.title}
+          </p>
         </div>
-        <div className="space-y-3 p-4">
-          {chunks.map((chunk) => (
-            <blockquote className="max-h-40 overflow-y-auto rounded-lg bg-muted/65 p-3 text-sm leading-6 text-muted-foreground" key={chunk.chunk_id}>
-              {chunk.text}
-            </blockquote>
-          ))}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>{ROLE_LABELS[source.source_role]}</span>
-            <time dateTime={source.retrieved_at}>{formatRetrievedAt(source.retrieved_at)}</time>
+        <div className="space-y-2 p-2.5">
+          {fullQuoteText ? (
+            <div className="group/quote relative rounded-lg border border-border/40 bg-muted/30 p-2">
+              <blockquote className="max-h-24 overflow-y-auto pr-5 text-[11px] leading-relaxed text-muted-foreground font-sans">
+                {fullQuoteText}
+              </blockquote>
+              <Button
+                aria-label={copied ? "已复制引文" : "复制引文"}
+                className="absolute right-1.5 top-1.5 size-5 rounded-md bg-background/80 text-muted-foreground shadow-2xs backdrop-blur-sm hover:text-foreground opacity-80 hover:opacity-100 transition-opacity"
+                onClick={handleCopyQuote}
+                size="icon-xs"
+                title={copied ? "已复制" : "复制引文"}
+                type="button"
+                variant="ghost"
+              >
+                {copied ? <Check className="size-2.5 text-success" /> : <Copy className="size-2.5" />}
+              </Button>
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between gap-2 pt-0.5 text-[10.5px] text-muted-foreground/80">
+            <div className="flex min-w-0 items-center gap-1.5 truncate">
+              <span>{ROLE_LABELS[source.source_role]}</span>
+              <span aria-hidden="true" className="opacity-40">·</span>
+              <time dateTime={source.retrieved_at}>{formatRetrievedAt(source.retrieved_at)}</time>
+            </div>
+            {source.url ? (
+              <a
+                className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-[10.5px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                href={source.url}
+                rel="noreferrer noopener"
+                target="_blank"
+              >
+                <span>访问</span>
+                <ExternalLink aria-hidden="true" className="size-2.5" />
+              </a>
+            ) : null}
           </div>
-          <a
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/35"
-            href={source.url}
-            rel="noreferrer noopener"
-            target="_blank"
-          >
-            打开原始来源
-            <ExternalLink aria-hidden="true" className="size-4" />
-          </a>
         </div>
       </PopoverContent>
     </Popover>
@@ -247,40 +283,54 @@ function CitationSourceList({
   sources: Array<{ number: number; source: CitationSource }>;
 }) {
   return (
-    <Collapsible.Root className="group/sources mt-5 border-t pt-2">
+    <Collapsible.Root className="group/sources mt-4 border-t border-border/60 pt-2">
       <Collapsible.Trigger
         className={cn(
-          "flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm outline-none transition-colors",
-          "hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/35",
+          "flex min-h-9 w-full items-center gap-2 rounded-xl px-2 text-left text-xs font-medium outline-none transition-colors",
+          "text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
         )}
       >
-        <SearchCheck aria-hidden="true" className="size-4 shrink-0 text-primary" />
-        <span className="min-w-0 flex-1 font-semibold" id={labelId}>本次回答的来源</span>
-        <span className="text-xs font-normal text-muted-foreground">{sources.length} 个</span>
+        <SearchCheck aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1 font-semibold text-foreground/90" id={labelId}>
+          本次回答参考来源
+        </span>
+        <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary">
+          {sources.length}
+        </span>
         <ChevronDown
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[open]/sources:rotate-180 motion-reduce:transition-none"
+          className="size-3.5 shrink-0 opacity-60 transition-transform duration-200 group-data-[open]/sources:rotate-180 motion-reduce:transition-none"
         />
       </Collapsible.Trigger>
       <Collapsible.Panel>
-        <ol aria-labelledby={labelId} className="grid gap-2 px-2 pb-2 pt-1 sm:grid-cols-2">
+        <ol aria-labelledby={labelId} className="grid gap-2 px-1 pb-1 pt-2 sm:grid-cols-2">
           {sources.map(({ number, source }) => {
             const level = LEVEL_META[source.content_level];
             return (
               <li className="min-w-0" key={source.source_id}>
                 <a
-                  className="flex min-h-11 items-start gap-2 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/35"
+                  className="group flex min-h-12 items-start gap-2.5 rounded-xl border border-border/70 bg-card/85 p-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-muted/40 hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   href={source.url}
                   rel="noreferrer noopener"
                   target="_blank"
                 >
-                  <span className={cn("grid size-6 shrink-0 place-items-center rounded-md border text-[11px] font-semibold", level.className)}>
+                  <span className={cn(
+                    "grid size-5.5 shrink-0 place-items-center rounded-lg border text-[10.5px] font-semibold transition-colors group-hover:border-primary/40 group-hover:bg-primary-soft group-hover:text-primary",
+                    level.className
+                  )}>
                     {number}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 block text-sm font-medium leading-5">{source.title}</span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{source.domain} · {level.label}</span>
+                    <span className="line-clamp-1 block text-xs font-semibold leading-tight text-foreground transition-colors group-hover:text-primary" title={source.title}>
+                      {source.title}
+                    </span>
+                    <span className="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                      <span className="truncate">{source.domain}</span>
+                      <span aria-hidden="true" className="opacity-40">·</span>
+                      <span className="shrink-0">{level.label}</span>
+                    </span>
                   </span>
+                  <ExternalLink aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
                 </a>
               </li>
             );

@@ -48,10 +48,14 @@ class ToolRegistry:
         )
         self.include_database_tools = path is None or database_catalog is not None
 
-    def list_tools(self, *, connected_server_ids: set[str] | None = None) -> list[ToolDefinition]:
+    def list_tools(
+        self, *, connected_server_ids: set[str] | None = None,
+        skill_records: list[SkillRecord] | None = None,
+    ) -> list[ToolDefinition]:
         connected = connected_server_ids or set()
         disabled = self._load_disabled()
-        items = [self._from_skill(item, disabled) for item in self.skill_catalog.list_skills()]
+        records = self.skill_catalog.list_skills() if skill_records is None else skill_records
+        items = [self._from_skill(item, disabled) for item in records]
         tools = [item for item in items if item is not None]
         if self.include_database_tools:
             tools.append(self._database_connect_tool(disabled))

@@ -28,19 +28,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 import hashlib
 import math
 import re
+from typing import Any
 
 from daily_agent.config import DEFAULT_CONTEXT_TOKEN_BUDGET
-from daily_agent.conversation_summary import compact_text, compress_conversation_history, format_conversation_message
+from daily_agent.conversation_summary import (
+    compact_text,
+    compress_conversation_history,
+    format_conversation_message,
+    parse_structured_summary,
+    visible_summary_lines,
+)
 from daily_agent.memory import (
     DEFAULT_CONVERSATION_TURN_LIMIT,
     DEFAULT_SESSION_ID,
     DEFAULT_USER_ID,
     MySQLMemoryStore,
 )
-from daily_agent.memory_retrieval import select_relevant_memories
+from daily_agent.memory_retrieval import select_relevant_memories, select_relevant_memory_matches
+from daily_agent.memory_scopes import MemoryScopeStore
 from daily_agent.request_preparation import reuse_preparation
 from daily_agent.response_constraints import extract_response_constraints
 from daily_agent.skill_catalog import list_enabled_tool_names
@@ -182,13 +191,21 @@ class PromptMessageContext:
     cache_epoch: str
     summarized_message_count: int
     volatile_context: str = ""
+    adopted_memories: list[dict[str, Any]] = field(default_factory=list)
+    summary_source_message_ids: tuple[int, ...] = ()
+    queried_history_rows: int = 0
 
 
 class MySQLContextBuilder:
     """从 MySQLMemoryStore 读取并组装 AgentContext。"""
 
-    def __init__(self, store: MySQLMemoryStore | None = None) -> None:
+    def __init__(
+        self,
+        store: MySQLMemoryStore | None = None,
+        scope_store: MemoryScopeStore | None = None,
+    ) -> None:
         self.store = store or MySQLMemoryStore()
+        self.scope_store = scope_store or (MemoryScopeStore(in_memory=True) if store is not None else MemoryScopeStore())
 
     def build(
         self,
@@ -213,7 +230,7 @@ class MySQLContextBuilder:
         recent_window = max(0, int(conversation_turn_limit)) * 2  # 每轮两条消息
         stored_summary = self.store.get_conversation_summary(user_id=user_id, session_id=session_id)
         if stored_summary and stored_summary.summary_text:
-            conversation_summary = _filter_removed_domain_context(stored_summary.summary_text.splitlines())
+            conversation_summary = _filter_removed_domain_context(visible_summary_lines(stored_summary.summary_text))
             recent_items = list(
                 reversed(
                     self.store.list_conversation_messages(
@@ -228,7 +245,9 @@ class MySQLContextBuilder:
                 reversed(self.store.list_conversation_messages(user_id=user_id, session_id=session_id))
             )
             old_conversation = all_conversation[:-recent_window] if recent_window else all_conversation
-            conversation_summary = _filter_removed_domain_context(compress_conversation_history(old_conversation))
+            conversation_summary = _filter_removed_domain_context(
+                compress_conversation_history(old_conversation, include_meta=False)
+            )
             recent_items = all_conversation[-recent_window:] if recent_window else []
 
         recent_conversation = _filter_removed_domain_context(
@@ -250,11 +269,89 @@ class MySQLContextBuilder:
             active_constraints=active_constraints,
         )
 
-    def _relevant_memories(self, *, user_id: str, query: str | None, memory_limit: int) -> list[str]:
-        if not query or not hasattr(self.store, "list_memories"):
-            return self.store.recent_memories(user_id=user_id, limit=memory_limit)
-        candidates = self.store.list_memories(user_id=user_id, limit=max(50, memory_limit * 20))
-        return select_relevant_memories(query, candidates, limit=memory_limit)
+    def _relevant_memories(
+        self,
+        *,
+        user_id: str,
+        query: str | None,
+        memory_limit: int,
+        session_id: str | None = None,
+        now: datetime | None = None,
+    ) -> list[str]:
+        matches = self._relevant_memory_matches(
+            user_id=user_id,
+            query=query,
+            memory_limit=memory_limit,
+            session_id=session_id,
+            now=now,
+        )
+        return [item["text"] for item in matches]
+
+    def _relevant_memory_matches(
+        self,
+        *,
+        user_id: str,
+        query: str | None,
+        memory_limit: int,
+        session_id: str | None = None,
+        now: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        _, suppressed_texts = self.scope_store.suppressed_snapshot(user_id)
+        scoped_facts = self.scope_store.active_fact_records(
+            user_id=user_id,
+            session_id=session_id,
+            now=now,
+        )
+        if not hasattr(self.store, "list_memories"):
+            legacy = [
+                text
+                for text in self.store.recent_memories(user_id=user_id, limit=memory_limit)
+                if str(text or "").strip() not in suppressed_texts
+            ]
+            if query and scoped_facts:
+                scoped_matches = select_relevant_memory_matches(
+                    query, scoped_facts, limit=memory_limit, suppressed_texts=suppressed_texts, now=now
+                )
+                return [
+                    {
+                        "id": f"mem:{m.record.id}",
+                        "kind": "fact",
+                        "scope": str(m.record.source).split(":", 1)[0],
+                        "text": m.record.memory_text,
+                        "reason": m.reason,
+                        "score": m.score,
+                    }
+                    for m in scoped_matches
+                ] + [
+                    {"id": f"legacy:{idx}", "kind": "fact", "scope": "user", "text": text, "reason": "近期记忆"}
+                    for idx, text in enumerate(legacy)
+                ][:memory_limit]
+            return [
+                {"id": f"legacy:{idx}", "kind": "fact", "scope": "user", "text": text, "reason": "近期记忆"}
+                for idx, text in enumerate(legacy)
+            ]
+
+        candidates = list(scoped_facts) + list(
+            self.store.list_memories(user_id=user_id, limit=max(50, memory_limit * 20))
+        )
+        matches = select_relevant_memory_matches(
+            query or "",
+            candidates,
+            limit=memory_limit,
+            suppressed_texts=suppressed_texts,
+            now=now,
+        )
+        return [
+            {
+                "id": f"mem:{m.record.id}",
+                "kind": "fact",
+                "scope": str(m.record.source).split(":", 1)[0] if ":" in str(m.record.source) else "user",
+                "text": m.record.memory_text,
+                "reason": m.reason,
+                "score": m.score,
+            }
+            for m in matches
+        ]
 
     def build_instructions(
         self,
@@ -310,29 +407,18 @@ class MySQLContextBuilder:
         return context.to_instructions(char_budget=12_000)
 
     @reuse_preparation
-    def build_prompt_message_context(
+    def _load_prompt_history(
         self,
-        user_id: str = DEFAULT_USER_ID,
-        session_id: str = DEFAULT_SESSION_ID,
-        token_budget: int | None = DEFAULT_CONTEXT_TOKEN_BUDGET,
         *,
-        current_run_id: str | None = None,
-        fast_mode: bool = False,
-    ) -> PromptMessageContext:
-        """构建稳定的会话 epoch 头和原生 user/assistant 历史。
-
-        完整 Agent 使用已持久化摘要作为 epoch 高水位，只发送摘要之后的原始消息。
-        摘要在达到压缩阈值前保持不变，因此同一 epoch 内的请求表现为在上一轮消息后
-        继续追加，DeepSeek 可以复用完整公共前缀。快答仍只取最近两轮，避免普通短问答
-        因冷缓存加载过长历史；两条链路都会排除 API 在运行开始时预写的当前 user 消息，
-        防止当前问题既出现在历史里又作为本轮 user 输入发送一次。
-
-        易变内容分两段：偏好（很少变）留在历史之前；长期记忆和冻结摘要放在
-        volatile_context，由调用方追加到历史之后。记忆写入因此只影响尾部，
-        不会再让整段历史失去缓存。带 reuse_preparation 是为了同一问答作用域内
-        多处调用（例如客户端回显去重）只读一次数据库。
-        """
+        user_id: str,
+        session_id: str,
+        current_run_id: str | None,
+        fast_mode: bool,
+    ) -> tuple[list[dict[str, str]], int, list[str], tuple[int, ...], int]:
         stored_summary = self.store.get_conversation_summary(user_id=user_id, session_id=session_id)
+        parsed_summary = parse_structured_summary(stored_summary.summary_text) if stored_summary else None
+        source_ids = parsed_summary.source_message_ids if parsed_summary else ()
+
         if fast_mode:
             raw_items = list(
                 reversed(
@@ -343,31 +429,119 @@ class MySQLContextBuilder:
                     )
                 )
             )
+            queried_rows = len(raw_items)
             summarized_message_count = 0
             summary_lines: list[str] = []
+        elif (
+            stored_summary is not None
+            and parsed_summary is not None
+            and parsed_summary.last_message_id is not None
+            and parsed_summary.last_message_created_at is not None
+            and hasattr(self.store, "list_conversation_messages_after")
+        ):
+            # 阶段 1.2 增量读取：只查游标边界之后的新消息，避免每次全量扫描历史表
+            raw_items = list(
+                self.store.list_conversation_messages_after(
+                    user_id=user_id,
+                    session_id=session_id,
+                    after_created_at=parsed_summary.last_message_created_at,
+                    after_id=parsed_summary.last_message_id,
+                )
+            )
+            queried_rows = len(raw_items)
+            summarized_message_count = max(0, int(stored_summary.summarized_message_count))
+            summary_lines = _filter_removed_domain_context(visible_summary_lines(stored_summary.summary_text))
         else:
             raw_items = list(
                 reversed(self.store.list_conversation_messages(user_id=user_id, session_id=session_id))
             )
+            queried_rows = len(raw_items)
             summarized_message_count = min(
                 max(0, int(stored_summary.summarized_message_count)) if stored_summary else 0,
                 len(raw_items),
             )
             raw_items = raw_items[summarized_message_count:]
             summary_lines = (
-                _filter_removed_domain_context(stored_summary.summary_text.splitlines())
+                _filter_removed_domain_context(visible_summary_lines(stored_summary.summary_text))
                 if stored_summary and stored_summary.summary_text
                 else []
             )
-
         history_messages = _native_history_messages(raw_items, current_run_id=current_run_id)
+        return history_messages, summarized_message_count, summary_lines, source_ids, queried_rows
+
+    @reuse_preparation
+    def build_prompt_message_context(
+        self,
+        user_id: str = DEFAULT_USER_ID,
+        session_id: str = DEFAULT_SESSION_ID,
+        token_budget: int | None = DEFAULT_CONTEXT_TOKEN_BUDGET,
+        *,
+        current_run_id: str | None = None,
+        fast_mode: bool = False,
+        query: str | None = None,
+        turn_overrides: tuple[tuple[str, str], ...] = (),
+        now: datetime | None = None,
+    ) -> PromptMessageContext:
+        """构建稳定的会话 epoch 头和原生 user/assistant 历史。
+
+        阶段 1.1 升级：
+        - 传入 query 与作用域覆盖，主流程改用相关性 + 有效期 + 暂停过滤召回，无命中可为空；
+        - 历史读取独立按会话缓存（_load_prompt_history），请求内缓存键包含 query 与作用域；
+        - 返回 adopted_memories 记录本轮采用的偏好/记忆与命中原因。
+        """
+        (
+            history_messages,
+            summarized_message_count,
+            summary_lines,
+            summary_source_ids,
+            queried_history_rows,
+        ) = self._load_prompt_history(
+            user_id=user_id,
+            session_id=session_id,
+            current_run_id=current_run_id,
+            fast_mode=fast_mode,
+        )
         history_tokens = sum(
             estimate_text_tokens(item["content"]) + 4 for item in history_messages
         )
-        preferences = _format_preferences(self.store.list_preferences(user_id=user_id))
-        memories = [] if fast_mode else _filter_removed_domain_context(
-            self.store.recent_memories(user_id=user_id, limit=5)
+        base_preferences = self.store.list_preferences(user_id=user_id)
+        turn_override_objs = [
+            type("_TurnOverride", (), {"key": k, "value": v, "scope": "turn"})()
+            for k, v in (turn_overrides or ())
+        ]
+        effective_preferences, pref_adopted = self.scope_store.resolve_effective_preferences(
+            user_id=user_id,
+            base_preferences=base_preferences,
+            session_id=session_id,
+            turn_overrides=turn_override_objs,
+            now=now,
         )
+        preferences = _format_preferences(effective_preferences)
+
+        if fast_mode:
+            memory_matches: list[dict[str, Any]] = []
+            memories: list[str] = []
+        else:
+            memory_matches = self._relevant_memory_matches(
+                user_id=user_id,
+                query=query,
+                memory_limit=5,
+                session_id=session_id,
+                now=now,
+            )
+            filtered_texts = set(
+                _filter_removed_domain_context([item["text"] for item in memory_matches])
+            )
+            memory_matches = [item for item in memory_matches if item["text"] in filtered_texts]
+            memories = [item["text"] for item in memory_matches]
+
+        # 防止已删除/暂停的偏好从旧摘要里“复活”
+        suppressed_keys, suppressed_texts = self.scope_store.suppressed_snapshot(user_id)
+        if suppressed_texts:
+            summary_lines = [
+                line for line in summary_lines if not any(bad in line for bad in suppressed_texts)
+            ]
+
         session_token_budget = (
             None if token_budget is None else max(0, int(token_budget) - history_tokens)
         )
@@ -403,12 +577,16 @@ class MySQLContextBuilder:
             )
         )
         cache_epoch = hashlib.sha256(epoch_source.encode("utf-8")).hexdigest()[:16]
+        adopted_memories = [*pref_adopted, *memory_matches]
         return PromptMessageContext(
             session_context=session_context,
             history_messages=history_messages,
             cache_epoch=cache_epoch,
             summarized_message_count=summarized_message_count,
             volatile_context=volatile_context,
+            adopted_memories=adopted_memories,
+            summary_source_message_ids=summary_source_ids,
+            queried_history_rows=queried_history_rows,
         )
 
     def build_observation(
@@ -488,14 +666,17 @@ class MySQLContextBuilder:
             "rendered_text": rendered_text,
         }
         stored_summary = self.store.get_conversation_summary(user_id=user_id, session_id=session_id)
+        visible_lines = visible_summary_lines(stored_summary.summary_text) if stored_summary else []
         compression = {
-            "summary_source": "stored_epoch" if stored_summary and stored_summary.summary_text else "none",
-            "summary_present": bool(stored_summary and stored_summary.summary_text),
-            "summary_line_count": len(stored_summary.summary_text.splitlines()) if stored_summary else 0,
+            "summary_source": "stored_epoch" if visible_lines else "none",
+            "summary_present": bool(visible_lines),
+            "summary_line_count": len(visible_lines),
             "summarized_message_count": prompt_context.summarized_message_count,
             "recent_window_messages": len(prompt_context.history_messages),
             "stored_summary_updated_at": getattr(stored_summary, "updated_at", None),
-            "summary_text_preview": "\n".join(stored_summary.summary_text.splitlines()[:2]) if stored_summary else "",
+            "summary_text_preview": "\n".join(visible_lines[:4]) if visible_lines else "",
+            "summary_source_message_ids": list(prompt_context.summary_source_message_ids),
+            "queried_history_rows": prompt_context.queried_history_rows,
             "cache_epoch": prompt_context.cache_epoch,
         }
         return ContextObservation(

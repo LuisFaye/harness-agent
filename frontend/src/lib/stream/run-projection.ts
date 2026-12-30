@@ -223,10 +223,14 @@ function projectRunEvent(state: RunProjection, event: StreamEvent, requireContin
     }
     case "run_completed": {
       const payload = streamPayloadSchemas.run_completed.parse(event.payload);
+      const status = payload.result.deduped === true && ["running", "queued"].includes(payload.status)
+        ? "completed"
+        : statusFromTerminalResult(payload.status);
       return {
         ...next,
-        status: statusFromTerminalResult(payload.status),
+        status,
         terminalResult: payload.result,
+        error: status === "failed" ? errorFromTerminalResult(payload.result) : next.error,
       };
     }
   }
@@ -249,8 +253,35 @@ function upsertTimelineItem(items: TraceItem[], item: TraceItem): TraceItem[] {
 }
 
 function timelineIdentity(item: TraceItem): string {
-  const tool = typeof item.details?.tool === "string" ? item.details.tool : "";
-  const iteration = typeof item.details?.iteration === "number" ? item.details.iteration : null;
+  const details = item.details ?? {};
+  // 多智能体协作事件使用任务/步骤/成员尝试/工具调用编号组合，避免并发成员读同一页时冲突合并
+  if (item.stage === "member_tool") {
+    const taskId = typeof details.task_id === "string" ? details.task_id : "";
+    const stepId = typeof details.step_id === "string" ? details.step_id : "";
+    const memberRunId = typeof details.member_run_id === "string" ? details.member_run_id : "";
+    const attemptNo = typeof details.attempt_no === "number" ? details.attempt_no : 1;
+    const toolCallId = typeof details.tool_call_id === "string" ? details.tool_call_id : "";
+    if (memberRunId && toolCallId) {
+      return `member_tool:${taskId}:${stepId}:${memberRunId}:a${attemptNo}:${toolCallId}`;
+    }
+    return item.key;
+  }
+  if (
+    [
+      "team_started",
+      "plan_iteration",
+      "plan_step",
+      "plan_snapshot",
+      "member_assigned",
+      "member_started",
+      "member_result",
+      "verification",
+    ].includes(item.stage)
+  ) {
+    return item.key;
+  }
+  const tool = typeof details.tool === "string" ? details.tool : "";
+  const iteration = typeof details.iteration === "number" ? details.iteration : null;
   if (tool && iteration !== null && ["tool_started", "tool_finished"].includes(item.stage)) {
     return `tool:${tool}:${iteration}`;
   }
@@ -278,10 +309,31 @@ function statusFromTerminalResult(status: string): RunProjectionStatus {
   return {
     success: "completed",
     needs_input: "waiting_input",
+    needs_verification: "waiting_input",
     needs_confirmation: "waiting_confirmation",
     cancel_requested: "cancel_requested",
     cancelled: "cancelled",
   }[status] as RunProjectionStatus | undefined ?? "failed";
+}
+
+function errorFromTerminalResult(result: Record<string, unknown>): NonNullable<RunProjection["error"]> {
+  const message = firstNonEmptyText(result.error_message, result.stop_reason) || "运行失败";
+  const stage = firstNonEmptyText(result.error_stage);
+  return {
+    code: stage,
+    message,
+    stage,
+    retriable: false,
+  };
+}
+
+function firstNonEmptyText(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return null;
 }
 
 function normalizeResponseText(text: string): string {

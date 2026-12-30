@@ -38,6 +38,7 @@ class AskServiceResult:
     extracted_memories: list[ExtractedMemory]
     trace: list[TraceEvent] = field(default_factory=list)
     prompt_snapshot: dict[str, Any] | None = None
+    evidence_catalog: dict[str, Any] = field(default_factory=dict)
 
     @property
     def response_text(self) -> str:
@@ -53,4 +54,5 @@ class AskServiceResult:
             "extracted_memories": [item.__dict__ for item in self.extracted_memories],
             "trace": [item.to_metadata() for item in self.trace],
             "prompt_snapshot": self.prompt_snapshot,
+            "evidence_catalog": dict(self.evidence_catalog),
         }

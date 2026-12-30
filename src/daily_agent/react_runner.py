@@ -29,9 +29,11 @@ from daily_agent.loop_outcomes import (
     missing_tool_call_result,
     needs_input_result,
     query_accepts_unavailable_result,
+    should_accept_unavailable_tool_explanation,
     should_report_missing_tool_call,
     should_return_needs_input,
 )
+from daily_agent.model_stream import MODEL_RETRY_EVENT
 from daily_agent.model_request_capture import (
     capturing_model_requests,
     snapshot_captured_model_requests,
@@ -49,6 +51,7 @@ from daily_agent.react_runner_helpers import (
     accumulate_usage_from_run_output as _accumulate_usage_from_run_output,
     confirmation_note as _confirmation_note,
     confirm_run_requirements as _confirm_run_requirements,
+    confirmation_tool_names,
     format_cache_usage,
     is_paused_run_output as _is_paused_run_output,
     is_run_output_object as _is_run_output_object,
@@ -187,6 +190,19 @@ class ReactPauseStore:
             updated_at=str(raw.get("updated_at") or ""),
             expires_at=str(raw.get("expires_at")) if raw.get("expires_at") is not None else None,
         )
+
+
+def _agent_ready(agent, turn, progress_callback: ProgressCallback | None) -> None:
+    audit = getattr(agent, "_harness_runtime_audit", {})
+    if turn:
+        turn.audit.update(audit)
+    snapshot = getattr(agent, "_harness_prompt_snapshot", None)
+    if progress_callback and snapshot is not None:
+        metadata = snapshot.to_metadata()
+        metadata["model_id"] = audit.get("selected_model_id") or metadata["model_id"]
+        progress_callback("prompt_ready", metadata)
+
+
 class AgentLoopRunner:
     """用单一 Agno Agent 循环驱动「理解 -> 自主调工具 -> 回答」。"""
     def __init__(
@@ -214,6 +230,9 @@ class AgentLoopRunner:
         attachment_images: list[Any] | None = None,
         cancellation_check: CancellationCheck | None = None,
         working_state_tracker: WorkingStateTracker | None = None,
+        turn_overrides: tuple[tuple[str, str], ...] = (),
+        turn=None,
+        permission_mode: str = "ask",
     ) -> ExecutionResult:
         """执行主循环，并在窗口内截获发给模型的 OpenAI 兼容请求体。"""
         with capturing_model_requests():
@@ -227,6 +246,9 @@ class AgentLoopRunner:
                 attachment_images=attachment_images,
                 cancellation_check=cancellation_check,
                 working_state_tracker=working_state_tracker,
+                turn_overrides=turn_overrides,
+                turn=turn,
+                permission_mode=permission_mode,
             )
             # 必须在 with 内 snapshot，否则 ContextVar 复位后读不到本轮记录。
             return replace(result, model_requests=snapshot_captured_model_requests())
@@ -242,6 +264,9 @@ class AgentLoopRunner:
         attachment_images: list[Any] | None = None,
         cancellation_check: CancellationCheck | None = None,
         working_state_tracker: WorkingStateTracker | None = None,
+        turn_overrides: tuple[tuple[str, str], ...] = (),
+        turn=None,
+        permission_mode: str = "ask",
     ) -> ExecutionResult:
         pending_record = self.pause_store.get_record(user_id=user_id, session_id=session_id)
         # HTTP 请求已经分配 run_id 时必须优先使用，避免事件流编号和 Agno 编号分叉。
@@ -250,6 +275,7 @@ class AgentLoopRunner:
             logger.info("agent loop continue requested: pending_status=%s", pending_record.status)
             return self._continue_or_wait(
                 pending_run=pending_record.run_output,
+                turn=turn,
                 query=query,
                 user_id=user_id,
                 session_id=session_id,
@@ -257,6 +283,7 @@ class AgentLoopRunner:
                 run_id=effective_run_id,
                 extra_context_instructions=extra_context_instructions,
                 cancellation_check=cancellation_check,
+                permission_mode=permission_mode,
             )
         if cancellation_check and cancellation_check():
             return self._cancelled_result(run_id=effective_run_id)
@@ -280,21 +307,39 @@ class AgentLoopRunner:
             session_id=session_id,
             working_state_tracker=working_state_tracker,
             document_inline_token_limit=self.max_inline_tokens,
+            cancellation_check=cancellation_check,
         )
         try:
             vision_images = list(attachment_images or [])
-            fast_response = should_use_fast_response(query) and not vision_images
+            fast_response = should_use_fast_response(query) and not vision_images and not (turn and turn.tools)
             selected_factory = self.fast_agent_factory if fast_response else self.agent_factory
             logger.info("agent loop route selected: mode=%s", "fast" if fast_response else "full")
-            agent = selected_factory(
-                user_id=user_id,
-                session_id=session_id,
-                run_id=effective_run_id,
-                query=query,
-                extra_context_instructions=extra_context_instructions,
-                tool_call_limit=self.max_tool_calls,
-                tool_hooks=[loop_control.tool_hook],
+            factory_kwargs: dict[str, Any] = {
+                "user_id": user_id,
+                "session_id": session_id,
+                "run_id": effective_run_id,
+                "query": query,
+                "extra_context_instructions": extra_context_instructions,
+                "tool_call_limit": self.max_tool_calls,
+                "tool_hooks": [loop_control.tool_hook],
+            }
+            import inspect
+
+            f_sig = inspect.signature(selected_factory)
+            accepts_var_kw = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in f_sig.parameters.values()
             )
+            if turn_overrides and ("turn_overrides" in f_sig.parameters or accepts_var_kw):
+                factory_kwargs["turn_overrides"] = turn_overrides
+            if permission_mode != "ask" and ("permission_mode" in f_sig.parameters or accepts_var_kw):
+                factory_kwargs["permission_mode"] = permission_mode
+            if turn:
+                loop_control.project_id = turn.project_id
+                loop_control.authorization_check = lambda name, args: turn.governance.check_tool_invocation(
+                    user_id=user_id, project_id=turn.project_id, task_id=None, tool_id=name)
+                factory_kwargs.update(turn.options(images=bool(vision_images), fast=fast_response))
+            agent = selected_factory(**factory_kwargs)
+            _agent_ready(agent, turn, progress_callback)
         except MissingConfigError as exc:
             logger.warning("agent loop cannot start: reason=model_config")
             return self._error_result(
@@ -352,19 +397,14 @@ class AgentLoopRunner:
             if (result.error_stage == "model_runtime"
                     and not loop_control.tool_call_count
                     and result.stop_reason == "模型执行出错"
-                    and _is_transient_model_error(result.response_text)):
+                    and (_is_transient_model_error(result.response_text)
+                         or (turn and len(turn.router.models) > 1 and "模型连接中断" in result.response_text))):
                 logger.warning("agent model runtime returned a transient error, retrying once")
-                retry_events = stream_agent_run(
-                    agent,
-                    query,
-                    stream=True,
-                    stream_events=True,
-                    user_id=user_id,
-                    session_id=session_id,
-                    run_id=effective_run_id,
-                    yield_run_output=True,
-                    cancellation_check=cancellation_check,
-                )
+                if turn and turn.fallback(bool(vision_images)):
+                    factory_kwargs.update(turn.options(images=bool(vision_images), fast=fast_response))
+                    agent = selected_factory(**factory_kwargs)
+                    _agent_ready(agent, turn, progress_callback)
+                retry_events = stream_agent_run(agent, query, **run_kwargs)
                 # 外层重试是同一轮 ask 的真实执行，usage 继续累加，避免重复或丢失。
                 result = self._run_loop(
                     retry_events,
@@ -383,17 +423,7 @@ class AgentLoopRunner:
                     and not loop_control.tool_call_count
                     and _is_structured_format_failure(result.response_text)):
                 logger.warning("agent loop structured answer format failed, retrying once with format constraint")
-                retry_events = stream_agent_run(
-                    agent,
-                    _forced_format_retry_query(query),
-                    stream=True,
-                    stream_events=True,
-                    user_id=user_id,
-                    session_id=session_id,
-                    run_id=effective_run_id,
-                    yield_run_output=True,
-                    cancellation_check=cancellation_check,
-                )
+                retry_events = stream_agent_run(agent, _forced_format_retry_query(query), **run_kwargs)
                 result = self._run_loop(
                     retry_events,
                     user_id,
@@ -408,19 +438,9 @@ class AgentLoopRunner:
                 )
             if should_return_needs_input(query, result):
                 result = needs_input_result(result)
-            elif should_report_missing_tool_call(query, result):
+            elif not loop_control.tool_call_count and should_report_missing_tool_call(query, result):
                 logger.warning("agent loop tool selection missed, retrying once with a freshness constraint")
-                retry_events = stream_agent_run(
-                    agent,
-                    _forced_tool_retry_query(query),
-                    stream=True,
-                    stream_events=True,
-                    user_id=user_id,
-                    session_id=session_id,
-                    run_id=effective_run_id,
-                    yield_run_output=True,
-                    cancellation_check=cancellation_check,
-                )
+                retry_events = stream_agent_run(agent, _forced_tool_retry_query(query), **run_kwargs)
                 result = self._run_loop(
                     retry_events,
                     user_id,
@@ -436,8 +456,11 @@ class AgentLoopRunner:
                 if should_return_needs_input(query, result):
                     result = needs_input_result(result)
                 elif should_report_missing_tool_call(query, result):
-                    logger.warning("agent loop tool selection failed after forced retry")
-                    result = missing_tool_call_result(query, result)
+                    if should_accept_unavailable_tool_explanation(result):
+                        logger.info("agent loop accepted unavailable-tool explanation after forced retry")
+                    else:
+                        logger.warning("agent loop tool selection failed after forced retry")
+                        result = missing_tool_call_result(query, result)
             if result.status != NEEDS_CONFIRMATION:
                 self.pause_store.clear(user_id=user_id, session_id=session_id)
             return result
@@ -458,6 +481,7 @@ class AgentLoopRunner:
         self,
         *,
         pending_run: Any,
+        turn=None,
         query: str,
         user_id: str,
         session_id: str,
@@ -465,6 +489,7 @@ class AgentLoopRunner:
         run_id: str,
         extra_context_instructions: str | None = None,
         cancellation_check: CancellationCheck | None = None,
+        permission_mode: str = "ask",
     ) -> ExecutionResult:
         normalized_query = "".join(str(query or "").strip().lower().split())
         if normalized_query in {"取消", "算了", "不用了", "停止"}:
@@ -499,16 +524,35 @@ class AgentLoopRunner:
             user_id=user_id,
             session_id=session_id,
             document_inline_token_limit=self.max_inline_tokens,
+            cancellation_check=cancellation_check,
         )
         try:
-            agent = self.agent_factory(
-                user_id=user_id,
-                session_id=session_id,
-                run_id=run_id,
-                extra_context_instructions=extra_context_instructions,
-                tool_call_limit=self.max_tool_calls,
-                tool_hooks=[loop_control.tool_hook],
-            )
+            if turn:
+                original = (getattr(pending_run, "metadata", None) or {}).get("harness_project_id")
+                if original != turn.project_id:
+                    raise MissingConfigError("确认对应的项目已变更，不能续跑。")
+                loop_control.project_id = turn.project_id
+                loop_control.authorization_check = lambda name, args: turn.governance.check_tool_invocation(
+                    user_id=user_id, project_id=turn.project_id, task_id=None, tool_id=name)
+            resume_kwargs: dict[str, Any] = {
+                **(turn.options(pending=True) if turn else {}),
+                "user_id": user_id,
+                "session_id": session_id,
+                "run_id": run_id,
+                "extra_context_instructions": extra_context_instructions,
+                "tool_call_limit": self.max_tool_calls,
+                "tool_hooks": [loop_control.tool_hook],
+            }
+            if permission_mode != "ask":
+                import inspect
+
+                f_sig = inspect.signature(self.agent_factory)
+                if "permission_mode" in f_sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in f_sig.parameters.values()
+                ):
+                    resume_kwargs["permission_mode"] = permission_mode
+            agent = self.agent_factory(**resume_kwargs)
+            _agent_ready(agent, turn, progress_callback)
         except MissingConfigError as exc:
             logger.warning("agent loop resume cannot start: reason=model_config")
             return self._error_result(
@@ -533,6 +577,14 @@ class AgentLoopRunner:
                 run_id=run_id,
                 error_stage="model_runtime",
             )
+        if turn:
+            pending_names = confirmation_tool_names(pending_run)
+            available = set(turn.audit.get("tool_audit", {}).get("final_tool_names", []))
+            if not pending_names or not pending_names <= available or not all(
+                loop_control.authorization_check(name, {})[0] for name in pending_names
+            ):
+                return self._error_result(message="待确认工具已经失效或授权已撤销，请重新提交。",
+                                          stop_reason="确认前授权复核失败", run_id=run_id, error_stage="confirmation")
         _confirm_run_requirements(pending_run)
         try:
             logger.info("agent loop continue started")
@@ -768,6 +820,10 @@ class AgentLoopRunner:
                     ),
                     usage=dict(effective_usage),
                 )
+            if event is MODEL_RETRY_EVENT:
+                if progress_callback:
+                    progress_callback("model_retry", {})
+                continue
             event_type = _normalize_event_type(getattr(event, "event", ""))
             if not event_type and _is_run_output_object(event):
                 # yield_run_output=True 时，Agno 在事件流末尾再 yield 一次 RunOutput：
@@ -994,6 +1050,9 @@ class AgentLoopRunner:
             )
         if confirmation_note:
             if paused_run_output is not None:
+                if getattr(loop_control, "project_id", None):
+                    paused_run_output.metadata = {**(getattr(paused_run_output, "metadata", None) or {}),
+                                                  "harness_project_id": loop_control.project_id}
                 self.pause_store.save(
                     user_id=user_id,
                     session_id=session_id,

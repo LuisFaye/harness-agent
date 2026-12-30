@@ -10,7 +10,10 @@ import json
 from datetime import datetime, timedelta
 from typing import Any
 
-from daily_agent.conversation_summary import compress_conversation_history
+from daily_agent.conversation_summary import (
+    compress_conversation_history,
+    parse_structured_summary,
+)
 from daily_agent.conversation_session_store import (
     list_conversation_sessions as _list_conversation_sessions,
     literal_like_pattern as _literal_like_pattern,
@@ -387,20 +390,79 @@ class MySQLMemoryStore:
         session_id: str = DEFAULT_SESSION_ID,
         keep_messages: int = DEFAULT_CONVERSATION_EPOCH_TAIL_TURNS,
         token_threshold: int = DEFAULT_CONVERSATION_COMPACTION_TOKEN_THRESHOLD,
+        summarizer=None,
     ) -> ConversationSummary | None:
-        """达到阈值时推进一次摘要高水位，在两次压缩之间保持 cache epoch 不变。
+        """基于 (created_at, id) 游标边界的增量摘要刷新（阶段 1.2 · S2）。
 
-        token_threshold 使用保守字符数估算未摘要消息的 Token；只有尾部超过阈值才
-        重新生成摘要。keep_messages 表示压缩后至少保留的最近完整轮数。相比每轮都把
-        滑动窗口外内容重新摘要，这种方式让 system、冻结摘要和后续原生消息形成可追加
-        的公共前缀；压缩发生时允许一次缓存失配，然后进入新的稳定 epoch。
+        - 优先按旧摘要游标只查询边界之后的新增消息，避免日常请求全量扫描；
+        - 旧摘要仅含条数（无游标）或边界因历史删除失效时，自动回退全量重建；
+        - 摘要生成异常时保留旧版本，绝不向前推进读取边界。
         """
-        all_messages = list(reversed(self.list_conversation_messages(user_id=user_id, session_id=session_id)))
         stored_summary = self.get_conversation_summary(user_id=user_id, session_id=session_id)
-        summarized_count = max(0, int(stored_summary.summarized_message_count)) if stored_summary else 0
-        if summarized_count > len(all_messages):
-            # 历史清理或外部数据修复可能使旧高水位失效。此时删除失配摘要，从完整剩余
-            # 消息重新建立 epoch，不能让计数越界后错误跳过仍然存在的对话。
+        parsed_prev = parse_structured_summary(stored_summary.summary_text) if stored_summary else None
+        recent_window = max(0, int(keep_messages)) * 2
+        summarize_fn = summarizer or compress_conversation_history
+
+        # 优先走增量边界查询：仅读取 (created_at, id) 游标之后的新消息
+        if (
+            stored_summary is not None
+            and parsed_prev is not None
+            and parsed_prev.last_message_id is not None
+            and parsed_prev.last_message_created_at is not None
+            and self._cursor_message_exists(
+                user_id=user_id,
+                session_id=session_id,
+                message_id=parsed_prev.last_message_id,
+            )
+        ):
+            unsummarized = self.list_conversation_messages_after(
+                user_id=user_id,
+                session_id=session_id,
+                after_created_at=parsed_prev.last_message_created_at,
+                after_id=parsed_prev.last_message_id,
+            )
+            estimated_tokens = sum(len(str(item.content or "")) + 8 for item in unsummarized)
+            if estimated_tokens <= max(1, int(token_threshold)):
+                return stored_summary
+            compact_count = len(unsummarized) - recent_window if recent_window else len(unsummarized)
+            if compact_count <= 0:
+                return stored_summary
+            to_compact = unsummarized[:compact_count]
+            try:
+                summary_lines = summarize_fn(
+                    to_compact,
+                    previous_summary_text=stored_summary.summary_text,
+                )
+            except Exception:
+                # 摘要失败保留旧版本和未处理区间，绝不推进游标边界
+                return stored_summary
+            summary_text = "\n".join(summary_lines).strip()
+            if not summary_text:
+                return stored_summary
+            next_summarized_count = int(stored_summary.summarized_message_count) + len(to_compact)
+            return self.save_conversation_summary(
+                user_id=user_id,
+                session_id=session_id,
+                summary_text=summary_text,
+                summarized_message_count=next_summarized_count,
+            )
+
+        # 首次升级、无游标旧摘要或边界已因删消息失效 -> 全量重建
+        all_messages = list(reversed(self.list_conversation_messages(user_id=user_id, session_id=session_id)))
+        cursor_invalidated = bool(
+            stored_summary is not None
+            and parsed_prev is not None
+            and parsed_prev.last_message_id is not None
+            and not self._cursor_message_exists(
+                user_id=user_id,
+                session_id=session_id,
+                message_id=parsed_prev.last_message_id,
+            )
+        )
+        summarized_count = 0 if cursor_invalidated else (
+            max(0, int(stored_summary.summarized_message_count)) if stored_summary else 0
+        )
+        if cursor_invalidated or summarized_count > len(all_messages):
             self.delete_conversation_summary(user_id=user_id, session_id=session_id)
             stored_summary = None
             summarized_count = 0
@@ -410,13 +472,15 @@ class MySQLMemoryStore:
         if estimated_tokens <= max(1, int(token_threshold)):
             return stored_summary
 
-        recent_window = max(0, int(keep_messages)) * 2
         next_summarized_count = len(all_messages) - recent_window if recent_window else len(all_messages)
         next_summarized_count = max(summarized_count, next_summarized_count)
         if next_summarized_count <= summarized_count:
             return stored_summary
 
-        summary_lines = compress_conversation_history(all_messages[:next_summarized_count])
+        try:
+            summary_lines = summarize_fn(all_messages[:next_summarized_count])
+        except Exception:
+            return stored_summary
         summary_text = "\n".join(summary_lines).strip()
         if not summary_text:
             return stored_summary
@@ -426,6 +490,65 @@ class MySQLMemoryStore:
             summary_text=summary_text,
             summarized_message_count=next_summarized_count,
         )
+
+    def _cursor_message_exists(self, *, user_id: str, session_id: str, message_id: int) -> bool:
+        normalized_session_id = normalize_session_id(session_id)
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT 1
+                    FROM conversation_messages
+                    WHERE user_id = %s AND session_id = %s AND id = %s
+                    LIMIT 1
+                    """,
+                    (user_id, normalized_session_id, int(message_id)),
+                )
+                return cursor.fetchone() is not None
+
+    def list_conversation_messages_after(
+        self,
+        *,
+        user_id: str = DEFAULT_USER_ID,
+        session_id: str = DEFAULT_SESSION_ID,
+        after_created_at: datetime | str,
+        after_id: int,
+        limit: int | None = None,
+    ) -> list[ConversationMessage]:
+        """按 (created_at, id) 复合边界只查询游标之后的消息（正序返回），正确处理同一秒多条消息。"""
+        normalized_session_id = normalize_session_id(session_id)
+        cursor_ts = (
+            after_created_at
+            if isinstance(after_created_at, datetime)
+            else datetime.fromisoformat(str(after_created_at).replace("Z", "+00:00")).replace(tzinfo=None)
+        )
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                sql = [
+                    "SELECT id, session_id, role, content, run_id, attachment_ids, created_at",
+                    "FROM conversation_messages",
+                    "WHERE user_id = %s AND session_id = %s",
+                    "  AND (created_at > %s OR (created_at = %s AND id > %s))",
+                    "ORDER BY created_at ASC, id ASC",
+                ]
+                params: list[Any] = [user_id, normalized_session_id, cursor_ts, cursor_ts, int(after_id)]
+                if limit is not None:
+                    sql.append("LIMIT %s")
+                    params.append(int(limit))
+                cursor.execute("\n".join(sql), tuple(params))
+                rows = cursor.fetchall()
+        return [
+            ConversationMessage(
+                id=int(row["id"]),
+                session_id=row["session_id"],
+                role=row["role"],
+                content=row["content"],
+                created_at=row["created_at"],
+                run_id=row["run_id"],
+                attachment_ids=_parse_attachment_ids(row.get("attachment_ids")),
+            )
+            for row in rows
+        ]
 
     def record_conversation_turn(
         self,

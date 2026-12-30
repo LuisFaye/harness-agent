@@ -12,12 +12,26 @@ from daily_agent.config import Settings
 from daily_agent.errors import DependencyError, MissingConfigError
 
 SUPPORTED_MODEL_PROVIDERS = {"openai_compatible", "dashscope"}
-VISION_MODEL_MARKERS = ("vision",)
+# 名称启发式：显式 vision/VL，以及已验证可接收 image_url 的多模态系列。
+VISION_MODEL_MARKERS = (
+    "vision",
+    "-vl",
+    "vl-",
+    "qwen4",
+    "qwen3.5",
+    "gpt-4o",
+    "gpt-4.1",
+    "gemini",
+)
 
 
 def model_supports_vision(model_id: str) -> bool:
-    """判断当前模型 ID 是否支持图片输入（如 DeepSeek vision 系列）。"""
+    """判断当前模型 ID 是否支持图片输入。"""
     normalized = str(model_id or "").strip().lower()
+    if not normalized:
+        return False
+    if normalized.endswith("vl") or normalized.endswith("-vl"):
+        return True
     return any(marker in normalized for marker in VISION_MODEL_MARKERS)
 
 

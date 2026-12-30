@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from daily_agent.errors import DailyAgentError, MemoryError as DailyAgentMemoryError
 from daily_agent.memory import MySQLMemoryStore
+from daily_agent.run_list_metadata import AGENT_RUN_LIST_METADATA_SQL, compact_list_metadata
 from daily_agent.memory_support import (
     normalize_attachment_ids,
     normalize_conversation_text,
@@ -307,7 +308,7 @@ class MySQLRunLifecycleRepository:
                 FROM task_history th
                 WHERE th.user_id = ar.user_id
                   AND th.task_type = 'ask'
-                  AND JSON_UNQUOTE(JSON_EXTRACT(th.metadata_json, '$.run_id')) = ar.run_id
+                  AND th.run_id = ar.run_id
             )
             """,
         ]
@@ -331,23 +332,11 @@ class MySQLRunLifecycleRepository:
                     total_row = cursor.fetchone() or {"total": 0}
                     cursor.execute(
                         f"""
-                        SELECT run_id, user_id, session_id, status, query_text, response_text,
-                               execution_source, model_id, error_stage, error_message,
-                               duration_ms,
-                               JSON_REMOVE(
-                                 metadata_json,
-                                 '$.model_requests',
-                                 '$.prompt_snapshot.instructions',
-                                 '$.prompt_snapshot.prompt_text',
-                                 '$.trace',
-                                 '$.observations',
-                                 '$.working_state',
-                                 '$.loop_events',
-                                 '$.citation_bundle',
-                                 '$.extracted_memories'
-                               ) AS metadata_json,
-                               started_at, finished_at,
-                               cancel_requested_at, cancelled_at
+                        SELECT ar.run_id, ar.user_id, ar.session_id, ar.status, ar.query_text, ar.response_text,
+                               ar.execution_source, ar.model_id, ar.error_stage, ar.error_message,
+                               ar.duration_ms, ar.started_at, ar.finished_at,
+                               ar.cancel_requested_at, ar.cancelled_at,
+                               {AGENT_RUN_LIST_METADATA_SQL}
                         FROM agent_runs ar
                         WHERE {where_sql}
                         ORDER BY ar.started_at DESC, ar.run_id DESC
@@ -360,7 +349,7 @@ class MySQLRunLifecycleRepository:
             raise
         except Exception as exc:
             raise DailyAgentMemoryError(f"查询 Agent 运行列表失败：{exc}") from exc
-        return [_run_from_row(row) for row in rows], int(total_row["total"] or 0)
+        return [_run_from_list_row(row) for row in rows], int(total_row["total"] or 0)
 
     def list_events(
         self,
@@ -427,6 +416,28 @@ def _run_from_row(row: dict[str, Any]) -> RunLifecycleRecord:
         finished_at=row.get("finished_at"),
         cancel_requested_at=row.get("cancel_requested_at"),
         cancelled_at=row.get("cancelled_at"),
+    )
+
+
+def _run_from_list_row(row: dict[str, Any]) -> RunLifecycleRecord:
+    record = _run_from_row(row)
+    return RunLifecycleRecord(
+        run_id=record.run_id,
+        user_id=record.user_id,
+        session_id=record.session_id,
+        status=record.status,
+        query_text=record.query_text,
+        response_text=record.response_text,
+        execution_source=record.execution_source,
+        model_id=record.model_id,
+        error_stage=record.error_stage,
+        error_message=record.error_message,
+        duration_ms=record.duration_ms,
+        metadata_json=compact_list_metadata(row),
+        started_at=record.started_at,
+        finished_at=record.finished_at,
+        cancel_requested_at=record.cancel_requested_at,
+        cancelled_at=record.cancelled_at,
     )
 
 

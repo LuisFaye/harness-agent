@@ -1,27 +1,41 @@
+import { ArrowUpRight, CalendarDays, ChartColumn, Files, FolderCode } from "lucide-react";
 import type { ReactNode } from "react";
 
 const welcomeSuggestions = [
   {
-    title: "研发与工作日报",
-    description: "梳理关键进展与待办，生成结构化日报",
+    icon: Files,
+    title: "核对材料",
+    description: "对比合同与验收纪要差异",
+    prompt: "分别核对合同和验收纪要，列出交付日期与金额的差异。每条结论标明文件和页码，不确定的地方单独列出。",
+  },
+  {
+    icon: FolderCode,
+    title: "审阅代码",
+    description: "检查接口定义与配置一致性",
+    prompt: "审阅已授权代码目录中的接口定义、调用端和配置样例，排查字段名不一致并标出文件路径与行号。",
+  },
+  {
+    icon: ChartColumn,
+    title: "分析数据",
+    description: "关联订单与退款并定位异常",
+    prompt: "请分别提取订单表和退款表数据，按订单号关联计算已匹配净额，并将未匹配记录单列待核对。",
+  },
+  {
+    icon: CalendarDays,
+    title: "撰写日报",
+    description: "梳理今日进展与明日待办",
     prompt: "我想整理一份工作或研发日报，请先问我今天的关键进展和待办事项，再帮我生成结构化日报。",
   },
-  {
-    title: "数据查询与分析",
-    description: "检查数据库连接与表结构，提炼数据趋势",
-    prompt: "请帮我查询并分析数据库中的业务数据，先检查当前已配置的数据库连接与表结构。",
-  },
-  {
-    title: "方案规划与协同",
-    description: "结合可用工具与技能，拆解可行方案",
-    prompt: "我有一个想法想和你讨论，请结合你当前的工具和技能，帮我规划可行的解决方案。",
-  },
-  {
-    title: "定时与自动任务",
-    description: "将目标拆解为步骤或配置周期自动执行",
-    prompt: "帮我把一个目标拆成可执行的步骤，或者帮我规划一个定时自动执行的任务。",
-  },
 ];
+
+function timeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 6) return "夜深了";
+  if (hour < 12) return "上午好";
+  if (hour < 14) return "中午好";
+  if (hour < 18) return "下午好";
+  return "晚上好";
+}
 
 export function ConversationWelcome({
   children,
@@ -31,33 +45,43 @@ export function ConversationWelcome({
   onSelect: (prompt: string) => void;
 }) {
   return (
-    <div className="relative mx-auto flex min-h-full w-full max-w-[760px] flex-col items-center justify-center px-4 py-6 text-center sm:px-6 sm:py-10">
-      <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-        开始一个真实任务
-      </h2>
-      <p className="mt-1.5 text-xs text-muted-foreground sm:text-sm">
-        直接描述你的目标，或选择下方常见场景快速开始
-      </p>
+    <div className="conversation-welcome mx-auto my-auto w-full max-w-(--conversation-width) px-4 py-8 sm:px-6">
+      <div className="animate-ui-enter mb-6 text-center">
+        <h2 className="text-[clamp(22px,3vw,26px)] font-semibold tracking-[-0.03em] text-foreground">
+          {timeGreeting()}，今天想做点什么？
+        </h2>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">
+          输入任务目标或点选下方场景，支持附件解析与多智能体协作
+        </p>
+      </div>
 
-      {children ? <div className="mt-5 w-full">{children}</div> : null}
+      {children}
 
       <div
         aria-label="对话灵感"
-        className="mt-4 grid w-full max-w-[660px] grid-cols-1 gap-2.5 text-left sm:grid-cols-2"
+        className="mt-5 grid grid-cols-2 gap-2.5 md:grid-cols-4"
+        role="group"
       >
-        {welcomeSuggestions.map((item) => (
+        {welcomeSuggestions.map(({ icon: Icon, ...item }, index) => (
           <button
-            className="group flex flex-col justify-between rounded-xl border border-border/75 bg-card/75 px-3.5 py-3 text-left transition-all duration-150 hover:border-primary/35 hover:bg-card hover:shadow-xs"
+            className="welcome-card animate-ui-enter group flex flex-col items-start rounded-2xl p-3.5 text-left"
             key={item.title}
             onClick={() => onSelect(item.prompt)}
+            style={{ animationDelay: `${50 + index * 40}ms` }}
+            title="填入输入框，编辑后发送"
             type="button"
           >
-            <strong className="text-[13px] font-medium text-foreground group-hover:text-primary">
-              {item.title}
-            </strong>
-            <span className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {item.description}
+            <span className="mb-2.5 flex w-full items-center justify-between">
+              <span className="grid size-7 place-items-center rounded-xl bg-muted/80 text-muted-foreground transition-colors group-hover:bg-primary-soft group-hover:text-primary">
+                <Icon aria-hidden="true" className="size-3.5" />
+              </span>
+              <ArrowUpRight
+                aria-hidden="true"
+                className="size-3.5 text-muted-foreground/40 transition-all duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+              />
             </span>
+            <strong className="text-[13px] font-semibold tracking-tight text-foreground">{item.title}</strong>
+            <span className="mt-0.5 line-clamp-1 text-[11.5px] text-muted-foreground">{item.description}</span>
           </button>
         ))}
       </div>

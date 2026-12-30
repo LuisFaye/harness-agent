@@ -1,4 +1,4 @@
-"""会话附件的本地存储、解析和 Agent 上下文组装。"""
+"""会话附件的本地存储、精确覆盖率解析与 Agent 上下文组装（阶段 1.3 · S6 基础）。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import mimetypes
 import re
 import threading
 import uuid
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,11 +24,20 @@ from pypdf import PdfReader
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 60_000
 MAX_CONTEXT_CHARS = 80_000
+MAX_PDF_PAGES = 200
+MAX_XLSX_SHEETS = 20
+MAX_XLSX_ROWS = 2000
+MAX_CSV_ROWS = 1000
 SUPPORTED_SUFFIXES = {
     ".txt", ".md", ".csv", ".json", ".pdf", ".docx", ".xlsx",
     ".png", ".jpg", ".jpeg", ".webp", ".gif",
 }
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
+_PAGE_NUMBER_ONLY_RE = re.compile(
+    r"^(?:\s*(?:第\s*\d+\s*页|page\s*\d+(?:\s*/\s*\d+)?|\d+\s*/\s*\d+|\d+|-\s*\d+\s*-)\s*)+$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,8 @@ class AttachmentRecord:
     parse_status: str
     parse_message: str
     created_at: str
+    coverage_status: str = "complete"  # complete | partial | no_readable_text | error
+    coverage: dict[str, Any] = field(default_factory=dict)
 
     def to_public_dict(self, *, include_text: bool = False) -> dict[str, Any]:
         payload = {
@@ -55,6 +66,8 @@ class AttachmentRecord:
             "suffix": self.suffix,
             "parse_status": self.parse_status,
             "parse_message": self.parse_message,
+            "coverage_status": self.coverage_status,
+            "coverage": dict(self.coverage or {}),
             "created_at": self.created_at,
             "text_preview": self.extracted_text[:500],
             "download_url": f"/attachments/{self.id}/download?session_id={self.session_id}",
@@ -92,9 +105,34 @@ class AttachmentService:
         storage_path = target_dir / f"{attachment_id}{suffix}"
         storage_path.write_bytes(content)
         try:
-            extracted_text, parse_status, parse_message = _extract_content(storage_path, suffix)
+            extracted_text, parse_status, parse_message, coverage_status, coverage = _extract_content(
+                storage_path, suffix
+            )
         except Exception as exc:
-            extracted_text, parse_status, parse_message = "", "error", f"解析失败：{exc}"
+            extracted_text = ""
+            parse_status = "error"
+            parse_message = f"解析失败：{exc}"
+            coverage_status = "error"
+            coverage = {"error": str(exc)}
+
+        char_truncated = len(extracted_text) > MAX_EXTRACTED_CHARS
+        if char_truncated:
+            coverage = {
+                **coverage,
+                "truncated_by_char_limit": True,
+                "extracted_chars": MAX_EXTRACTED_CHARS,
+                "total_extracted_chars": len(extracted_text),
+            }
+            if coverage_status == "complete":
+                coverage_status = "partial"
+            if parse_status == "success":
+                parse_status = "partial"
+            parse_message = (
+                f"{parse_message} 正文已按字符上限截断（保留 {MAX_EXTRACTED_CHARS}/{len(extracted_text)} 字符）。"
+            )
+            extracted_text = extracted_text[:MAX_EXTRACTED_CHARS]
+        else:
+            coverage = {**coverage, "truncated_by_char_limit": False}
 
         record = AttachmentRecord(
             id=attachment_id,
@@ -105,10 +143,12 @@ class AttachmentService:
             size=len(content),
             suffix=suffix,
             storage_path=str(storage_path),
-            extracted_text=extracted_text[:MAX_EXTRACTED_CHARS],
+            extracted_text=extracted_text,
             parse_status=parse_status,
             parse_message=parse_message,
             created_at=datetime.now(timezone.utc).isoformat(),
+            coverage_status=coverage_status,
+            coverage=coverage,
         )
         self._write_record(record)
         return record
@@ -123,7 +163,7 @@ class AttachmentService:
         records = []
         for path in self.records_dir.glob("*.json"):
             try:
-                record = AttachmentRecord(**json.loads(path.read_text(encoding="utf-8")))
+                record = _record_from_dict(json.loads(path.read_text(encoding="utf-8")))
             except (OSError, TypeError, ValueError, json.JSONDecodeError):
                 continue
             if record.user_id == user_id and record.session_id == session_id:
@@ -141,7 +181,8 @@ class AttachmentService:
         if not attachment_ids:
             return ""
         sections = [
-            "本轮附件内容（只能依据这里真实提取到的内容回答，不得假装读取解析失败或不支持识别的部分）："
+            "本轮附件内容（只能依据这里真实提取到的内容回答；若覆盖状态为 partial 或 no_readable_text，"
+            "严禁宣称已读取全部工作表/页码/正文或给出全量汇总结论，必须明确说明未读范围）："
         ]
         if vision_enabled:
             sections.append("图片附件已直接传入视觉模型，请结合用户问题理解图片内容。")
@@ -152,10 +193,23 @@ class AttachmentService:
                 continue
             remaining = MAX_CONTEXT_CHARS - used_chars
             if remaining <= 0:
-                sections.append("- 其余附件因上下文长度限制未注入。")
-                break
+                sections.append(
+                    f"\n## 附件：{record.filename}\n覆盖状态：partial（因本轮上下文容量限制，未注入正文）"
+                )
+                continue
+            context_truncated = bool(record.extracted_text and len(record.extracted_text) > remaining)
             content = record.extracted_text[:remaining] if record.extracted_text else f"[{record.parse_message}]"
-            sections.append(f"\n## 附件：{record.filename}\n解析状态：{record.parse_status}\n{content}")
+            trunc_note = (
+                f"\n上下文容量截断：本轮仅注入前 {remaining}/{len(record.extracted_text)} 字符，其余未读。"
+                if context_truncated
+                else ""
+            )
+            sections.append(
+                f"\n## 附件：{record.filename}\n"
+                f"覆盖状态：{record.coverage_status}｜解析状态：{record.parse_status}\n"
+                f"读取说明：{record.parse_message}{trunc_note}\n"
+                f"{content}"
+            )
             used_chars += len(content)
         return "\n".join(sections)
 
@@ -196,7 +250,7 @@ class AttachmentService:
         with self._lock:
             for record_path in self.records_dir.glob("*.json"):
                 try:
-                    record = AttachmentRecord(**json.loads(record_path.read_text(encoding="utf-8")))
+                    record = _record_from_dict(json.loads(record_path.read_text(encoding="utf-8")))
                     if record.user_id != old_user_id:
                         continue
                     expected_source = (
@@ -230,7 +284,17 @@ class AttachmentService:
         path = self.records_dir / f"{attachment_id}.json"
         if not path.exists():
             raise ValueError("附件不存在。")
-        return AttachmentRecord(**json.loads(path.read_text(encoding="utf-8")))
+        return _record_from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _record_from_dict(raw: dict[str, Any]) -> AttachmentRecord:
+    data = dict(raw)
+    if "coverage_status" not in data:
+        ps = str(data.get("parse_status") or "success")
+        data["coverage_status"] = "complete" if ps == "success" else ("error" if ps == "error" else "partial")
+    if "coverage" not in data or not isinstance(data.get("coverage"), dict):
+        data["coverage"] = {}
+    return AttachmentRecord(**data)
 
 
 def _safe_filename(filename: str) -> str:
@@ -243,10 +307,12 @@ def _namespace(user_id: str, session_id: str) -> str:
     return hashlib.sha256(raw).hexdigest()[:24]
 
 
-def _extract_content(path: Path, suffix: str) -> tuple[str, str, str]:
+def _extract_content(path: Path, suffix: str) -> tuple[str, str, str, str, dict[str, Any]]:
     if suffix in {".txt", ".md", ".json"}:
         text = _decode_text(path.read_bytes())
-        return text, "success", f"已提取 {len(text)} 个字符。"
+        if not text.strip():
+            return "", "no_readable_text", "文件内容全为空白，无可读取正文。", "no_readable_text", {"total_chars": len(text)}
+        return text, "success", f"已完整提取 {len(text)} 个字符。", "complete", {"total_chars": len(text)}
     if suffix == ".csv":
         return _extract_csv(path)
     if suffix == ".pdf":
@@ -269,58 +335,184 @@ def _decode_text(content: bytes) -> str:
     return content.decode("utf-8", errors="replace")
 
 
-def _extract_csv(path: Path) -> tuple[str, str, str]:
+def _extract_csv(path: Path) -> tuple[str, str, str, str, dict[str, Any]]:
     text = _decode_text(path.read_bytes())
-    rows = list(csv.reader(io.StringIO(text)))[:1000]
+    all_rows = list(csv.reader(io.StringIO(text)))
+    total_rows = len(all_rows)
+    rows = all_rows[:MAX_CSV_ROWS]
+    truncated = total_rows > MAX_CSV_ROWS
     rendered = "\n".join(" | ".join(cell.strip() for cell in row) for row in rows)
-    return rendered, "success", f"已读取 {len(rows)} 行 CSV。"
+    coverage = {
+        "total_rows": total_rows,
+        "read_rows": len(rows),
+        "truncated_by_row_limit": truncated,
+        "cutoff_row": len(rows) if truncated else None,
+    }
+    if total_rows == 0:
+        return "", "no_readable_text", "CSV 文件没有有效数据行。", "no_readable_text", coverage
+    if truncated:
+        return (
+            rendered,
+            "partial",
+            f"已读取 {len(rows)}/{total_rows} 行 CSV（第 {len(rows) + 1}–{total_rows} 行未读）。",
+            "partial",
+            coverage,
+        )
+    return rendered, "success", f"已完整读取 {len(rows)} 行 CSV。", "complete", coverage
 
 
-def _extract_pdf(path: Path) -> tuple[str, str, str]:
+def _extract_pdf(path: Path) -> tuple[str, str, str, str, dict[str, Any]]:
+    """先统计实际有效正文，再拼接页码标签；空白或仅含页码的 PDF 绝不报成功。"""
     reader = PdfReader(str(path))
-    pages = []
-    for index, page in enumerate(reader.pages[:200], start=1):
-        pages.append(f"[第 {index} 页]\n{page.extract_text() or ''}")
-    text = "\n\n".join(pages).strip()
-    status = "success" if text else "partial"
-    message = f"已读取 {len(pages)} 页 PDF。" if text else "PDF 没有可提取文字，可能是扫描件。"
-    return text, status, message
+    total_pages = len(reader.pages)
+    target_pages = reader.pages[:MAX_PDF_PAGES]
+    rendered_pages: list[str] = []
+    meaningful_pages = 0
+
+    for index, page in enumerate(target_pages, start=1):
+        body = (page.extract_text() or "").strip()
+        if body and not _PAGE_NUMBER_ONLY_RE.fullmatch(body):
+            meaningful_pages += 1
+            rendered_pages.append(f"[第 {index} 页]\n{body}")
+
+    truncated = total_pages > MAX_PDF_PAGES
+    coverage = {
+        "total_pages": total_pages,
+        "read_pages": len(target_pages),
+        "meaningful_pages": meaningful_pages,
+        "truncated_by_page_limit": truncated,
+        "unread_page_range": f"{MAX_PDF_PAGES + 1}-{total_pages}" if truncated else None,
+    }
+
+    if meaningful_pages == 0:
+        return (
+            "",
+            "no_readable_text",
+            f"PDF 共 {total_pages} 页，无可提取正文（空白页或扫描件，需要 OCR/视觉识别）。",
+            "no_readable_text",
+            coverage,
+        )
+    text = "\n\n".join(rendered_pages).strip()
+    if truncated:
+        return (
+            text,
+            "partial",
+            f"已读取 {len(target_pages)}/{total_pages} 页 PDF（有效正文 {meaningful_pages} 页，第 {MAX_PDF_PAGES + 1}–{total_pages} 页未读）。",
+            "partial",
+            coverage,
+        )
+    return (
+        text,
+        "success",
+        f"已完整读取 {total_pages} 页 PDF（有效正文 {meaningful_pages} 页）。",
+        "complete",
+        coverage,
+    )
 
 
-def _extract_docx(path: Path) -> tuple[str, str, str]:
+def _extract_docx(path: Path) -> tuple[str, str, str, str, dict[str, Any]]:
     document = Document(str(path))
-    lines = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+    lines = [paragraph.text.strip() for paragraph in document.paragraphs if paragraph.text.strip()]
     for table in document.tables:
         for row in table.rows:
-            lines.append(" | ".join(cell.text.strip() for cell in row.cells))
+            row_text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+            if row_text:
+                lines.append(row_text)
     text = "\n".join(lines)
-    return text, "success" if text else "partial", f"已提取 {len(lines)} 段 Word 内容。"
+    coverage = {"paragraph_and_row_count": len(lines), "table_count": len(document.tables)}
+    if not lines:
+        return "", "no_readable_text", "Word 文档没有可读取正文或表格内容。", "no_readable_text", coverage
+    return text, "success", f"已完整提取 {len(lines)} 段 Word 内容。", "complete", coverage
 
 
-def _extract_xlsx(path: Path) -> tuple[str, str, str]:
+def _extract_xlsx(path: Path) -> tuple[str, str, str, str, dict[str, Any]]:
+    """严格区分总工作表数、实际遍历表数、已读行数与未读范围，杜绝虚报全表读取。"""
     workbook = load_workbook(str(path), read_only=True, data_only=True)
-    lines = []
-    row_count = 0
-    for sheet in workbook.worksheets[:20]:
-        lines.append(f"[工作表：{sheet.title}]")
-        for row in sheet.iter_rows(values_only=True):
-            values = ["" if value is None else str(value) for value in row]
-            if any(values):
-                lines.append(" | ".join(values))
-                row_count += 1
-            if row_count >= 2000:
+    try:
+        all_sheet_names = list(workbook.sheetnames)
+        total_sheets = len(all_sheet_names)
+        lines: list[str] = []
+        row_count = 0
+        read_sheet_names: list[str] = []
+        truncated_by_sheet_limit = total_sheets > MAX_XLSX_SHEETS
+        truncated_by_row_limit = False
+        cutoff_location: str | None = None
+
+        for sheet in workbook.worksheets[:MAX_XLSX_SHEETS]:
+            read_sheet_names.append(sheet.title)
+            lines.append(f"[工作表：{sheet.title}]")
+            sheet_row_idx = 0
+            for row in sheet.iter_rows(values_only=True):
+                values = ["" if value is None else str(value) for value in row]
+                if any(v.strip() for v in values):
+                    sheet_row_idx += 1
+                    if row_count >= MAX_XLSX_ROWS:
+                        truncated_by_row_limit = True
+                        cutoff_location = f"{sheet.title} 第 {sheet_row_idx} 行起未读"
+                        break
+                    lines.append(" | ".join(values))
+                    row_count += 1
+            if truncated_by_row_limit:
                 break
-        if row_count >= 2000:
-            break
-    workbook.close()
-    return "\n".join(lines), "success", f"已读取 {len(workbook.sheetnames)} 个工作表中的 {row_count} 行。"
+    finally:
+        workbook.close()
 
+    unread_sheets = [name for name in all_sheet_names if name not in read_sheet_names]
+    read_sheets = len(read_sheet_names)
+    partial = bool(unread_sheets or truncated_by_row_limit)
+    coverage = {
+        "total_sheets": total_sheets,
+        "read_sheets": read_sheets,
+        "read_sheet_names": read_sheet_names,
+        "unread_sheets": unread_sheets,
+        "read_rows": row_count,
+        "truncated_by_sheet_limit": truncated_by_sheet_limit,
+        "truncated_by_row_limit": truncated_by_row_limit,
+        "cutoff_location": cutoff_location,
+    }
 
-def _extract_image_metadata(path: Path) -> tuple[str, str, str]:
-    with Image.open(path) as image:
-        text = (
-            f"图片格式：{image.format or path.suffix.lstrip('.')}\n"
-            f"图片尺寸：{image.width} × {image.height}\n"
-            f"颜色模式：{image.mode}"
+    if row_count == 0:
+        return (
+            "",
+            "no_readable_text",
+            f"Excel 共 {total_sheets} 个工作表，未读取到任何非空数据行。",
+            "no_readable_text",
+            coverage,
         )
-    return text, "success", "图片已上传；使用视觉模型时会直接识别内容。"
+
+    if partial:
+        parts = [f"已读取 {read_sheets}/{total_sheets} 个工作表（共 {row_count} 行）"]
+        if unread_sheets:
+            preview = "、".join(unread_sheets[:5])
+            suffix_more = f" 等 {len(unread_sheets)} 个" if len(unread_sheets) > 5 else ""
+            parts.append(f"未读工作表：{preview}{suffix_more}")
+        if cutoff_location:
+            parts.append(f"行数上限截断：{cutoff_location}")
+        return "\n".join(lines), "partial", "；".join(parts) + "。", "partial", coverage
+
+    return (
+        "\n".join(lines),
+        "success",
+        f"已完整读取 {read_sheets}/{total_sheets} 个工作表中的 {row_count} 行。",
+        "complete",
+        coverage,
+    )
+
+
+def _extract_image_metadata(path: Path) -> tuple[str, str, str, str, dict[str, Any]]:
+    with Image.open(path) as image:
+        width, height = image.width, image.height
+        fmt = image.format or path.suffix.lstrip(".")
+        mode = image.mode
+        text = (
+            f"图片格式：{fmt}\n"
+            f"图片尺寸：{width} × {height}\n"
+            f"颜色模式：{mode}"
+        )
+    return (
+        text,
+        "success",
+        "图片已上传；使用视觉模型时会直接识别内容。",
+        "complete",
+        {"width": width, "height": height, "format": fmt, "mode": mode},
+    )

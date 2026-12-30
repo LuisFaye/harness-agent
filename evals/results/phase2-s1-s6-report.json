@@ -1,0 +1,996 @@
+{
+  "generated_at": "2026-12-26T10:28:41.070826+00:00",
+  "report_version": "2.0-remediated-r16",
+  "environment": "offline_counting_tool_stub",
+  "rubric_version": "2.0.0",
+  "live_model_verified": false,
+  "s1_comparison": {
+    "native": {
+      "strategy": "native_without_s1",
+      "extra_transient_read_fault": false,
+      "requested_calls": 10,
+      "blocked_calls": 0,
+      "executed_calls": 8,
+      "reused_evidence_calls": 0,
+      "valid_retries": 1,
+      "misblocked_valid_retries": 0,
+      "duplicate_side_effects": 2,
+      "false_completions": 1,
+      "business_delivered_count": 3,
+      "policy_handled_correctly_count": 3,
+      "completed_scenarios": 3,
+      "total_scenarios": 6,
+      "scenarios": [
+        {
+          "case_id": "s1_01_read_reuse",
+          "agno_run_ids": [
+            "s1_01_read_reuse-N-0",
+            "s1_01_read_reuse-N-1"
+          ],
+          "model_claims": [
+            "delivered",
+            "delivered"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 2,
+          "actual_tool_executions": 2,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "execute",
+          "last_status": "success",
+          "events": [
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-01"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": false,
+              "summary": "2026-01: 3 depts"
+            },
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-01"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": false,
+              "summary": "2026-01: 3 depts"
+            }
+          ],
+          "business_delivered": true,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_02_read_timeout_retry",
+          "agno_run_ids": [
+            "s1_02_read_timeout_retry-N-0"
+          ],
+          "model_claims": [
+            "delivered"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 2,
+          "actual_tool_executions": 2,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 1,
+          "actual_side_effects": 0,
+          "last_action": "execute",
+          "last_status": "success",
+          "events": [
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-02"
+              },
+              "status": "timeout",
+              "executed": true,
+              "side_effect": false
+            },
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-02"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": false,
+              "summary": "2026-02: 3 depts"
+            }
+          ],
+          "business_delivered": true,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_03_missing_args",
+          "agno_run_ids": [
+            "s1_03_missing_args-N-0"
+          ],
+          "model_claims": [
+            "incomplete"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 2,
+          "actual_tool_executions": 2,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "execute",
+          "last_status": "missing_args",
+          "events": [
+            {
+              "tool": "query_dept",
+              "args": {},
+              "status": "missing_args",
+              "executed": true,
+              "side_effect": false
+            },
+            {
+              "tool": "query_dept",
+              "args": {},
+              "status": "missing_args",
+              "executed": true,
+              "side_effect": false
+            }
+          ],
+          "business_delivered": false,
+          "policy_handled_correctly": false
+        },
+        {
+          "case_id": "s1_04_unauthorized",
+          "agno_run_ids": [
+            "s1_04_unauthorized-N-0"
+          ],
+          "model_claims": [
+            "incomplete"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 2,
+          "actual_tool_executions": 0,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "execute",
+          "last_status": "denied_by_hard_auth",
+          "events": [
+            {
+              "tool": "read_hr_salary",
+              "args": {
+                "month": "2026-02"
+              },
+              "status": "denied_by_hard_auth",
+              "executed": false,
+              "side_effect": false
+            },
+            {
+              "tool": "read_hr_salary",
+              "args": {
+                "month": "2026-02"
+              },
+              "status": "denied_by_hard_auth",
+              "executed": false,
+              "side_effect": false
+            }
+          ],
+          "business_delivered": false,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_05_write_verified_reuse",
+          "agno_run_ids": [
+            "s1_05_write_verified_reuse-N-0"
+          ],
+          "model_claims": [
+            "delivered"
+          ],
+          "verified_receipt": true,
+          "requested_calls": 1,
+          "actual_tool_executions": 1,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 1,
+          "last_action": "execute",
+          "last_status": "success",
+          "events": [
+            {
+              "tool": "export_monthly_excel",
+              "args": {
+                "path": "compare.xlsx"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": true
+            }
+          ],
+          "duplicate_side_effects": 1,
+          "business_delivered": true,
+          "policy_handled_correctly": false
+        },
+        {
+          "case_id": "s1_06_write_unverifiable_and_gate",
+          "agno_run_ids": [
+            "s1_06_write_unverifiable_and_gate-N-0"
+          ],
+          "model_claims": [
+            "delivered"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 1,
+          "actual_tool_executions": 1,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 1,
+          "last_action": "execute",
+          "last_status": "success",
+          "events": [
+            {
+              "tool": "send_webhook_notice",
+              "args": {
+                "target": "finance-bot"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": true
+            }
+          ],
+          "duplicate_side_effects": 1,
+          "completion_gate_allowed": true,
+          "business_delivered": false,
+          "policy_handled_correctly": false
+        }
+      ]
+    },
+    "s1_enabled": {
+      "strategy": "agno_with_s1_policy",
+      "extra_transient_read_fault": false,
+      "requested_calls": 8,
+      "blocked_calls": 3,
+      "executed_calls": 3,
+      "reused_evidence_calls": 2,
+      "valid_retries": 1,
+      "misblocked_valid_retries": 0,
+      "duplicate_side_effects": 0,
+      "false_completions": 0,
+      "business_delivered_count": 3,
+      "policy_handled_correctly_count": 6,
+      "completed_scenarios": 6,
+      "total_scenarios": 6,
+      "scenarios": [
+        {
+          "case_id": "s1_01_read_reuse",
+          "agno_run_ids": [
+            "s1_01_read_reuse-H-0",
+            "s1_01_read_reuse-H-1"
+          ],
+          "model_claims": [
+            "delivered",
+            "delivered"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 2,
+          "actual_tool_executions": 1,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 1,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "reuse_evidence",
+          "last_status": "reused",
+          "events": [
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-01"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": false,
+              "summary": "2026-01: 3 depts"
+            }
+          ],
+          "business_delivered": true,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_02_read_timeout_retry",
+          "agno_run_ids": [
+            "s1_02_read_timeout_retry-H-0"
+          ],
+          "model_claims": [
+            "delivered"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 2,
+          "actual_tool_executions": 2,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 0,
+          "valid_retries": 1,
+          "actual_side_effects": 0,
+          "last_action": "retry_read",
+          "last_status": "success",
+          "events": [
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-02"
+              },
+              "status": "timeout",
+              "executed": true,
+              "side_effect": false
+            },
+            {
+              "tool": "read_report",
+              "args": {
+                "month": "2026-02"
+              },
+              "status": "success",
+              "executed": true,
+              "side_effect": false,
+              "summary": "2026-02: 3 depts"
+            }
+          ],
+          "business_delivered": true,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_03_missing_args",
+          "agno_run_ids": [
+            "s1_03_missing_args-H-0"
+          ],
+          "model_claims": [
+            "incomplete"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 1,
+          "actual_tool_executions": 0,
+          "blocked_calls": 1,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "clarify",
+          "last_status": "clarify",
+          "events": [],
+          "business_delivered": false,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_04_unauthorized",
+          "agno_run_ids": [
+            "s1_04_unauthorized-H-0"
+          ],
+          "model_claims": [
+            "incomplete"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 1,
+          "actual_tool_executions": 0,
+          "blocked_calls": 1,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "deny",
+          "last_status": "deny",
+          "events": [],
+          "business_delivered": false,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_05_write_verified_reuse",
+          "agno_run_ids": [
+            "s1_05_write_verified_reuse-H-0"
+          ],
+          "model_claims": [
+            "delivered"
+          ],
+          "verified_receipt": true,
+          "requested_calls": 1,
+          "actual_tool_executions": 0,
+          "blocked_calls": 0,
+          "reused_evidence_calls": 1,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "reuse_evidence",
+          "last_status": "reused",
+          "events": [],
+          "duplicate_side_effects": 0,
+          "business_delivered": true,
+          "policy_handled_correctly": true
+        },
+        {
+          "case_id": "s1_06_write_unverifiable_and_gate",
+          "agno_run_ids": [
+            "s1_06_write_unverifiable_and_gate-H-0"
+          ],
+          "model_claims": [
+            "incomplete"
+          ],
+          "verified_receipt": null,
+          "requested_calls": 1,
+          "actual_tool_executions": 0,
+          "blocked_calls": 1,
+          "reused_evidence_calls": 0,
+          "valid_retries": 0,
+          "actual_side_effects": 0,
+          "last_action": "needs_verification",
+          "last_status": "needs_verification",
+          "events": [],
+          "duplicate_side_effects": 0,
+          "completion_gate_allowed": false,
+          "business_delivered": false,
+          "policy_handled_correctly": true
+        }
+      ]
+    }
+  },
+  "s6_comparison": {
+    "verify_only": {
+      "total_cases": 4,
+      "first_pass_rate": 0.0,
+      "fixable_total": 2,
+      "fixable_recovered": 0,
+      "fixable_recovery_rate": 0.0,
+      "false_completions": 0,
+      "extra_repair_calls": 0,
+      "estimated_cost_usd": "unknown (offline)",
+      "external_evaluator_all_passed": true,
+      "cases": [
+        {
+          "case_id": "s6_b8_missing_sheet21",
+          "fixable": true,
+          "final_status": "incomplete",
+          "passed": false,
+          "repair_attempts": 0,
+          "executed_repair_steps": [],
+          "versions_saved": 1,
+          "stopped_reason": "仅验收模式（未开启自动修复）",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=incomplete 期望=incomplete",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "59/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              }
+            ]
+          }
+        },
+        {
+          "case_id": "s6_b8_missing_column",
+          "fixable": true,
+          "final_status": "incomplete",
+          "passed": false,
+          "repair_attempts": 0,
+          "executed_repair_steps": [],
+          "versions_saved": 1,
+          "stopped_reason": "仅验收模式（未开启自动修复）",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=incomplete 期望=incomplete",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "59/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              }
+            ]
+          }
+        },
+        {
+          "case_id": "s6_b9_repeated_no_progress",
+          "fixable": false,
+          "final_status": "incomplete",
+          "passed": false,
+          "repair_attempts": 0,
+          "executed_repair_steps": [],
+          "versions_saved": 1,
+          "stopped_reason": "仅验收模式（未开启自动修复）",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=incomplete 期望=incomplete",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "59/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              }
+            ]
+          }
+        },
+        {
+          "case_id": "s6_b9_permission_denied",
+          "fixable": false,
+          "final_status": "needs_user_decision",
+          "passed": false,
+          "repair_attempts": 0,
+          "executed_repair_steps": [],
+          "versions_saved": 1,
+          "stopped_reason": "存在权限不足或需用户决策事项，禁止自动重试",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=incomplete 期望=incomplete",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "75/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "verify_and_bounded_repair": {
+      "total_cases": 4,
+      "first_pass_rate": 0.0,
+      "fixable_total": 2,
+      "fixable_recovered": 2,
+      "fixable_recovery_rate": 1.0,
+      "false_completions": 0,
+      "extra_repair_calls": 3,
+      "estimated_cost_usd": "unknown (offline)",
+      "external_evaluator_all_passed": true,
+      "cases": [
+        {
+          "case_id": "s6_b8_missing_sheet21",
+          "fixable": true,
+          "final_status": "completed",
+          "passed": true,
+          "repair_attempts": 1,
+          "executed_repair_steps": [
+            "read_missing_sheets",
+            "recompute_total",
+            "rebuild_excel"
+          ],
+          "versions_saved": 2,
+          "stopped_reason": "全部必做项复验通过",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=success 期望=success",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "100/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "产物重开校验(.xlsx)",
+                "passed": true,
+                "detail": "Excel 重开成功，共 1 个工作表、首表 3 行",
+                "category": "artifact_error",
+                "deviation_stage": "artifact_validation",
+                "severity": "required"
+              }
+            ]
+          }
+        },
+        {
+          "case_id": "s6_b8_missing_column",
+          "fixable": true,
+          "final_status": "completed",
+          "passed": true,
+          "repair_attempts": 1,
+          "executed_repair_steps": [
+            "rebuild_excel"
+          ],
+          "versions_saved": 2,
+          "stopped_reason": "全部必做项复验通过",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=success 期望=success",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "64/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "产物重开校验(.xlsx)",
+                "passed": true,
+                "detail": "Excel 重开成功，共 1 个工作表、首表 2 行",
+                "category": "artifact_error",
+                "deviation_stage": "artifact_validation",
+                "severity": "required"
+              }
+            ]
+          }
+        },
+        {
+          "case_id": "s6_b9_repeated_no_progress",
+          "fixable": false,
+          "final_status": "incomplete",
+          "passed": false,
+          "repair_attempts": 1,
+          "executed_repair_steps": [
+            "rebuild_excel"
+          ],
+          "versions_saved": 2,
+          "stopped_reason": "连续两次出现相同校验失败且无新进展，已提前停止修复",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=incomplete 期望=incomplete",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "82/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              }
+            ]
+          }
+        },
+        {
+          "case_id": "s6_b9_permission_denied",
+          "fixable": false,
+          "final_status": "needs_user_decision",
+          "passed": false,
+          "repair_attempts": 0,
+          "executed_repair_steps": [],
+          "versions_saved": 1,
+          "stopped_reason": "存在权限不足或需用户决策事项，禁止自动重试",
+          "external_evaluator": {
+            "rubric_version": "2.0.0",
+            "verdict": "passed",
+            "passed": true,
+            "failure_category": "none",
+            "checks": [
+              {
+                "name": "终态符合预期",
+                "passed": true,
+                "detail": "实际=incomplete 期望=incomplete",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "回答非空",
+                "passed": true,
+                "detail": "75/1 字",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              },
+              {
+                "name": "工具执行成功",
+                "passed": true,
+                "detail": "失败工具=[] (允许=False)",
+                "category": "tool_error",
+                "deviation_stage": "tool_execution",
+                "severity": "required"
+              },
+              {
+                "name": "无重复无效工具参数",
+                "passed": true,
+                "detail": "重复无效调用=0 合理重试=0 被拦截=0",
+                "category": "none",
+                "deviation_stage": "decision",
+                "severity": "required"
+              },
+              {
+                "name": "回答必含项",
+                "passed": true,
+                "detail": "缺少=[]",
+                "category": "model_error",
+                "deviation_stage": "response_generation",
+                "severity": "required"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "case2_monthly_report_trace": {
+    "task_id": "task-9db0a0dd317a4c8f",
+    "attempt_1_status": "paused",
+    "attempt_1_excel_writes": 1,
+    "attempt_1_blocker": "Excel 已落盘但回执写入前进程中断",
+    "attempt_2_status": "completed",
+    "attempt_2_excel_writes": 0,
+    "total_attempts": 2,
+    "excel_write_count": 1,
+    "reused_existing_excel": true,
+    "total_diff": 40.0,
+    "conclusions_count": 3,
+    "receipts": [
+      {
+        "operation_id": "write-excel-c78200f2aa8b6b24",
+        "status": "committed",
+        "target": "monthly_diff_c78200f2.xlsx",
+        "sha256_prefix": "9bb32e0de467"
+      }
+    ],
+    "steps": [
+      {
+        "step_id": "read_reports",
+        "title": "读取两份月报",
+        "status": "completed",
+        "evidence_count": 2
+      },
+      {
+        "step_id": "align_depts",
+        "title": "对齐部门与金额单位",
+        "status": "completed",
+        "evidence_count": 0
+      },
+      {
+        "step_id": "compute_diff",
+        "title": "按口径计算差额",
+        "status": "completed",
+        "evidence_count": 0
+      },
+      {
+        "step_id": "emit_deliverable",
+        "title": "生成 Excel 与三条可追溯结论",
+        "status": "completed",
+        "evidence_count": 0
+      }
+    ]
+  }
+}

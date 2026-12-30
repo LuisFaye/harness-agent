@@ -2,23 +2,32 @@ import os
 import sys
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from fastmcp import FastMCP as _ServerCls
+    _USES_FASTMCP_V4 = True
+except ImportError:
+    from mcp.server.fastmcp import FastMCP as _ServerCls
+    _USES_FASTMCP_V4 = False
 
 
-# 这个进程只用于测试 SB Agent 的 stdio MCP 连接。
-# FastMCP 会把协议内容写到标准输入输出，所以这里不能额外 print，
-# 否则普通日志会混进 JSON-RPC 数据，客户端会误判 MCP Server 损坏。
+# 这个进程只用于测试 SB Agent 的 stdio/HTTP MCP 连接。
+# 不能额外 print，否则普通日志会混进 JSON-RPC 数据。
 http_mode = len(sys.argv) >= 3 and sys.argv[1] == "--http"
+http_port = int(sys.argv[2]) if http_mode else 8000
 crash_marker = None
 if "--crash-once" in sys.argv:
     marker_index = sys.argv.index("--crash-once") + 1
     crash_marker = Path(sys.argv[marker_index])
-server = FastMCP(
-    "sb-agent-test-echo",
-    host="127.0.0.1",
-    port=int(sys.argv[2]) if http_mode else 8000,
-    stateless_http=http_mode,
-)
+
+if _USES_FASTMCP_V4:
+    server = _ServerCls("sb-agent-test-echo")
+else:
+    server = _ServerCls(
+        "sb-agent-test-echo",
+        host="127.0.0.1",
+        port=http_port,
+        stateless_http=http_mode,
+    )
 
 
 @server.tool(description="把收到的文字原样返回，用于验证 Agent 真的调用了 MCP Tool。")
@@ -46,6 +55,9 @@ def greeting_prompt(name: str = "测试用户") -> str:
 
 
 if __name__ == "__main__":
-    # HTTP 测试由父进程传入临时端口，避免写死端口后与本机其他服务冲突。
-    # 没有 `--http` 参数时继续使用 stdio，覆盖实际桌面端最常见的本地 MCP 用法。
-    server.run(transport="streamable-http" if http_mode else "stdio")
+    if _USES_FASTMCP_V4 and http_mode:
+        server.run(transport="streamable-http", host="127.0.0.1", port=http_port, stateless_http=True, show_banner=False)
+    elif _USES_FASTMCP_V4:
+        server.run(transport="stdio", show_banner=False)
+    else:
+        server.run(transport="streamable-http" if http_mode else "stdio")

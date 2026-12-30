@@ -120,8 +120,8 @@ function RunDetailContent({
   const projection = useMemo(() => historicalRunProjection(detail), [detail]);
   const trace = useMemo(() => parseRunTrace(detail.trace), [detail.trace]);
   return (
-    <article className="h-full min-h-0 min-w-0 overflow-y-auto bg-card" tabIndex={-1}>
-      <header className="sticky top-0 z-10 flex min-h-16 items-center gap-3 border-b bg-card/95 px-4 backdrop-blur sm:px-6">
+    <article className="h-full min-h-0 min-w-0 overflow-y-auto bg-transparent" tabIndex={-1}>
+      <header className="sticky top-0 z-10 flex min-h-14 items-center gap-3 border-b border-border bg-card/90 px-4 backdrop-blur-md sm:px-6">
         <Button aria-label="返回运行列表" className="lg:hidden" onClick={onBack} size="icon" variant="ghost">
           <ArrowLeft aria-hidden="true" />
         </Button>
@@ -200,7 +200,7 @@ function RunDetailContent({
             )}
           </div>
           <Link
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary-soft px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/60 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             to={`/agent/${encodeURIComponent(detail.session_id)}`}
           >
             打开所属会话

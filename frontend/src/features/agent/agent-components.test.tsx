@@ -98,7 +98,7 @@ describe("Agent 核心聊天组件", () => {
         sessionId="session-test"
       />,
     );
-    const textarea = screen.getByLabelText("发送给 SB Agent");
+    const textarea = screen.getByLabelText("发送给 Harness Agent");
     fireEvent.change(textarea, { target: { value: "中文任务" } });
     fireEvent.compositionStart(textarea);
     fireEvent.keyDown(textarea, { key: "Enter", keyCode: 229, isComposing: true });
@@ -108,6 +108,57 @@ describe("Agent 核心聊天组件", () => {
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSend).toHaveBeenCalledWith("中文任务");
+  });
+
+  it("Escape 仅关闭技能菜单，点击技能按钮可以重新打开且不重复插入斜杠", async () => {
+    renderComposer(
+      <AgentComposer
+        isRunning={false}
+        isUploading={false}
+        onRemoveAttachment={vi.fn()}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        onUpload={vi.fn()}
+        pendingAttachments={[]}
+        sessionId="skill-menu"
+      />,
+    );
+    const textarea = screen.getByLabelText("发送给 Harness Agent");
+    fireEvent.change(textarea, { target: { value: "保留这段话 /" } });
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(textarea).toHaveValue("保留这段话 /");
+    fireEvent.click(screen.getByRole("button", { name: "插入斜杠技能" }));
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    expect(textarea).toHaveValue("保留这段话 /");
+  });
+
+  it("失败运行会展示具体原因，而不是笼统的稍后重试", () => {
+    const projection = {
+      ...createRunProjection({ runId: "ask-missing-tool" }),
+      status: "failed" as const,
+      error: {
+        code: "model_runtime",
+        message: "模型未调用必要工具",
+        stage: "model_runtime",
+        retriable: false,
+      },
+    };
+    render(
+      <RunInteractionCard
+        busy={false}
+        errorMessage={null}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+        onDismissError={vi.fn()}
+        onRetry={vi.fn()}
+        projection={projection}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("运行未完成：模型未调用必要工具");
+    expect(screen.queryByText("请稍后重试。")).not.toBeInTheDocument();
   });
 
   it("高风险确认提供明确且可禁用的确认和取消动作", () => {
@@ -500,5 +551,65 @@ describe("Agent 核心聊天组件", () => {
       expect(screen.getByText("正在重新生成最新川西攻略…")).toBeInTheDocument();
     });
     expect(screen.queryByText("10月底川西彩林正盛，适宜出行。")).not.toBeInTheDocument();
+  });
+
+  it("思考块展开和收起时保持稳定容器宽度，不出现外扩跳动", () => {
+    const { container } = render(
+      <ExecutionTimeline
+        active={false}
+        items={[{
+          key: "reasoning-width",
+          stage: "reasoning",
+          status: "success",
+          title: "分析",
+          summary: "已思考",
+          details: { reasoning_content: "这是一段较长的深度思考内容，用于验证收起和展开时容器宽度不会发生变化。" },
+        }]}
+      />,
+    );
+
+    const root = container.querySelector(".group\\/timeline");
+    const trigger = screen.getByRole("button", { name: /思考过程/ });
+
+    expect(root).toHaveClass("w-full", "max-w-[540px]");
+    expect(root).not.toHaveClass("w-fit", "max-w-full", "transition-all");
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(root).toHaveClass("w-full", "max-w-[540px]");
+    expect(root).not.toHaveClass("w-fit", "max-w-full", "transition-all");
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(root).toHaveClass("w-full", "max-w-[540px]");
+    expect(root).not.toHaveClass("w-fit", "max-w-full", "transition-all");
+  });
+
+  it("Composer 底部权限按钮支持在默认确认、工作区自动和完全自动之间切换", () => {
+    const onPermissionModeChange = vi.fn();
+    renderComposer(
+      <AgentComposer
+        isRunning={false}
+        isUploading={false}
+        onPermissionModeChange={onPermissionModeChange}
+        onRemoveAttachment={vi.fn()}
+        onSend={vi.fn(async () => undefined)}
+        onStop={vi.fn(async () => undefined)}
+        onUpload={vi.fn(async () => undefined)}
+        pendingAttachments={[]}
+        permissionMode="ask"
+        sessionId="session-permission-test"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "执行权限模式：默认确认" });
+    expect(trigger).toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole("radiogroup", { name: "工具执行权限模式" })).toBeInTheDocument();
+
+    const fullAccessOption = screen.getByRole("radio", { name: /完全自动/ });
+    fireEvent.click(fullAccessOption);
+    expect(onPermissionModeChange).toHaveBeenCalledWith("full_access");
   });
 });

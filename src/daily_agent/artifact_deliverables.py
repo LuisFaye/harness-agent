@@ -93,7 +93,7 @@ def _register_run_deliverables(
         if record.source_path
     }
     registered = 0
-    for relative in _iter_deliverable_relpaths(service.workspace_root, started_at):
+    for relative in _iter_deliverable_relpaths(service.workspace_root, started_at, run_id=run_id):
         if relative.as_posix() in seen_paths:
             continue
         try:
@@ -131,17 +131,47 @@ def _register_run_deliverables(
     return registered
 
 
-def _iter_deliverable_relpaths(workspace_root: Path, started_at: datetime) -> list[Path]:
-    """返回本轮应登记文件相对工作区的路径，outputs/ 优先、根目录办公文件兜底。"""
+def run_outputs_dir(workspace_root: Path, run_id: str) -> Path:
+    """按 run_id 隔离的新产物目录，防止同用户并发会话生成同名文件互相串用。"""
+    safe_run = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in str(run_id or "default"))[:128]
+    return workspace_root / OUTPUTS_DIRNAME / safe_run
+
+
+def _iter_deliverable_relpaths(
+    workspace_root: Path,
+    started_at: datetime,
+    *,
+    run_id: str | None = None,
+) -> list[Path]:
+    """优先扫描按 run_id 隔离的 outputs/<run_id>/；仅在无隔离产物时兼容扫描顶层 outputs/（跳过其他 run 目录）。"""
     started_ts = started_at.timestamp()
     found: list[Path] = []
     seen: set[str] = set()
+
+    # 1) 按 run_id 隔离目录优先：完全杜绝同用户多会话并发生成同名产物互相混用
+    if run_id:
+        isolated = run_outputs_dir(workspace_root, run_id)
+        if isolated.is_dir() and not isolated.is_symlink():
+            for path in isolated.rglob("*"):
+                rel = _as_deliverable(workspace_root, path, started_ts, allowed=SUPPORTED_SUFFIXES)
+                if rel is None or rel.as_posix() in seen:
+                    continue
+                seen.add(rel.as_posix())
+                found.append(rel)
+            if found:
+                found.sort(key=lambda item: item.as_posix())
+                return found
+
+    # 2) 历史目录兼容兜底：跳过其他 run_id 隔离目录（如 outputs/ask-.../），来源不确定时不自动归入
     outputs = workspace_root / OUTPUTS_DIRNAME
     if outputs.is_dir() and not outputs.is_symlink():
         for path in outputs.rglob("*"):
             rel = _as_deliverable(workspace_root, path, started_ts, allowed=SUPPORTED_SUFFIXES)
             if rel is None or rel.as_posix() in seen:
                 continue
+            if len(rel.parts) >= 3 and rel.parts[0] == OUTPUTS_DIRNAME and _looks_like_run_dir(rel.parts[1]):
+                if not run_id or rel.parts[1] != run_outputs_dir(workspace_root, run_id).name:
+                    continue
             seen.add(rel.as_posix())
             found.append(rel)
     try:
@@ -156,6 +186,10 @@ def _iter_deliverable_relpaths(workspace_root: Path, started_at: datetime) -> li
         found.append(rel)
     found.sort(key=lambda item: item.as_posix())
     return found
+
+
+def _looks_like_run_dir(dirname: str) -> bool:
+    return dirname.startswith(("ask-", "run-", "react-", "task-"))
 
 
 def _as_deliverable(

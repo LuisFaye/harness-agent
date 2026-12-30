@@ -8,7 +8,7 @@ import re
 from typing import Any, Callable
 
 from daily_agent.citations.models import AgentAnswerBlock
-from daily_agent.citations.answer_recovery import complete_answer_blocks
+from daily_agent.citations.answer_recovery import block_markdown, complete_answer_blocks
 
 
 _BLOCKS_ARRAY = re.compile(r'"blocks"\s*:\s*\[')
@@ -77,10 +77,12 @@ class AgentAnswerStreamParser:
                 # 流式已拿到若干完整 block，且没有正在输出的半截 markdown，只是外层 JSON 没收口。
                 self.complete = True
         if not self._blocks:
+            preview_source = final_content if isinstance(final_content, str) and final_content else self._buffer
             logger.warning(
-                "模型回答无法恢复：stream_chars=%s final_type=%s final_chars=%s",
+                "模型回答无法恢复：stream_chars=%s final_type=%s final_chars=%s preview=%s",
                 len(self._buffer), type(final_content).__name__,
                 len(final_content) if isinstance(final_content, str) else 0,
+                preview_source[:180].replace("\n", " "),
             )
         return self.blocks
 
@@ -145,7 +147,7 @@ def block_stream_delta(block: AgentAnswerBlock, *, has_previous: bool) -> str:
 def _validate_block(payload: Any) -> AgentAnswerBlock | None:
     if not isinstance(payload, dict):
         return None
-    markdown = str(payload.get("markdown") or "").strip()
+    markdown = block_markdown(payload)
     raw_source_ids = payload.get("source_ids")
     source_ids = [str(item or "") for item in raw_source_ids[:3]] if isinstance(raw_source_ids, list) else []
     try:

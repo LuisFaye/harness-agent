@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from contextvars import ContextVar
 from collections.abc import AsyncIterator, Callable
 
 from agno.exceptions import ModelProviderError
@@ -13,7 +14,18 @@ from agno.models.response import ModelResponse
 from daily_agent.react_text import is_transient_model_error
 
 logger = logging.getLogger(__name__)
+MODEL_FIRST_OUTPUT_SECONDS = 15.0
 MODEL_STREAM_IDLE_SECONDS = 60.0
+MODEL_RETRY_EVENT = object()
+retry_notifier: ContextVar[Callable[[], None] | None] = ContextVar("model_retry_notifier", default=None)
+
+
+def _report_retry(started: float, reason: str) -> None:
+    logger.warning("model stream retry before output reason=%s duration_ms=%.1f",
+                   reason, (time.monotonic() - started) * 1000)
+    notify = retry_notifier.get()
+    if notify:
+        notify()
 
 
 async def resilient_model_stream(
@@ -27,7 +39,9 @@ async def resilient_model_stream(
     for attempt in range(2):
         stream = create_stream()
         delivered = False
-        deadline = time.monotonic() + MODEL_STREAM_IDLE_SECONDS
+        started = time.monotonic()
+        # 第二次仍保留原有耐心，避免慢推理模型连续在 15 秒时被取消。
+        deadline = started + (MODEL_FIRST_OUTPUT_SECONDS if attempt == 0 else MODEL_STREAM_IDLE_SECONDS)
         try:
             while True:
                 remaining = max(0.001, deadline - time.monotonic())
@@ -39,13 +53,16 @@ async def resilient_model_stream(
                 if (isinstance(content, str) and content.strip()) or (
                     isinstance(reasoning, str) and reasoning.strip()
                 ) or response.tool_calls or (bool(content) and not isinstance(content, str)):
+                    if not delivered:
+                        logger.info("model first output attempt=%d duration_ms=%.1f", attempt + 1,
+                                    (time.monotonic() - started) * 1000)
                     delivered = True
                     deadline = time.monotonic() + MODEL_STREAM_IDLE_SECONDS
                 yield response
         except StopAsyncIteration:
             if not delivered:
                 if attempt == 0:
-                    logger.warning("模型流正常结束但没有有效内容，重试当前模型调用一次")
+                    _report_retry(started, "empty")
                     continue
                 raise ModelProviderError(
                     message="模型服务连续返回空回答，本轮未能生成内容，请稍后重试。",
@@ -62,7 +79,7 @@ async def resilient_model_stream(
             if not transient:
                 raise
             if attempt == 0 and not delivered:
-                logger.warning("模型流在有效输出前中断，重连当前模型调用一次：%s", type(exc).__name__)
+                _report_retry(started, type(exc).__name__)
                 continue
             # 文案不包含外层历史重试规则的关键词，避免再次重跑工具循环。
             raise ModelProviderError(
