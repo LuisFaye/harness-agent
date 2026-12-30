@@ -223,12 +223,14 @@ function projectRunEvent(state: RunProjection, event: StreamEvent, requireContin
     }
     case "run_completed": {
       const payload = streamPayloadSchemas.run_completed.parse(event.payload);
+      const status = payload.result.deduped === true && ["running", "queued"].includes(payload.status)
+        ? "completed"
+        : statusFromTerminalResult(payload.status);
       return {
         ...next,
-        status: payload.result.deduped === true && ["running", "queued"].includes(payload.status)
-          ? "completed"
-          : statusFromTerminalResult(payload.status),
+        status,
         terminalResult: payload.result,
+        error: status === "failed" ? errorFromTerminalResult(payload.result) : next.error,
       };
     }
   }
@@ -312,6 +314,26 @@ function statusFromTerminalResult(status: string): RunProjectionStatus {
     cancel_requested: "cancel_requested",
     cancelled: "cancelled",
   }[status] as RunProjectionStatus | undefined ?? "failed";
+}
+
+function errorFromTerminalResult(result: Record<string, unknown>): NonNullable<RunProjection["error"]> {
+  const message = firstNonEmptyText(result.error_message, result.stop_reason) || "运行失败";
+  const stage = firstNonEmptyText(result.error_stage);
+  return {
+    code: stage,
+    message,
+    stage,
+    retriable: false,
+  };
+}
+
+function firstNonEmptyText(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return null;
 }
 
 function normalizeResponseText(text: string): string {

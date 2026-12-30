@@ -410,8 +410,8 @@ export function useAgentWorkspace(sessionId: string, sessionKeyword = "") {
           run_id: finalProjection.runId,
         }]);
       }
-      if (finalProjection.error && currentSessionRef.current === sessionId) {
-        setErrorMessage(finalProjection.error.message);
+      if (finalProjection.status === "failed" && currentSessionRef.current === sessionId) {
+        setErrorMessage(finalProjection.error?.message || "运行失败");
       }
       window.localStorage.removeItem(activeRunStorageKey(userId, requestSessionId));
       settleLocalSession(requestSessionId);

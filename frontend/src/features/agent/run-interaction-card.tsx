@@ -121,7 +121,7 @@ export function RunInteractionCard({
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="truncate">
-            运行未完成：{errorMessage || projection?.error?.message || "请稍后重试。"}
+            运行未完成：{failedRunMessage(errorMessage, projection)}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -145,4 +145,14 @@ export function RunInteractionCard({
   }
 
   return null;
+}
+
+function failedRunMessage(errorMessage: string | null, projection: RunProjection | null): string {
+  const terminal = projection?.terminalResult;
+  const terminalMessage = [terminal?.error_message, terminal?.stop_reason]
+    .find((value) => typeof value === "string" && value.trim());
+  return errorMessage
+    || projection?.error?.message
+    || (typeof terminalMessage === "string" ? terminalMessage.trim() : "")
+    || "请稍后重试。";
 }

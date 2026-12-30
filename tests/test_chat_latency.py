@@ -102,6 +102,7 @@ def test_direct_answers_preserve_action_and_lookup_cases():
     assert not _query_requires_lookup("数据库慢查询的常见原因有哪些")
     assert _query_requires_lookup("查询今天线上数据库慢查询的常见原因")
     assert _query_requires_lookup("什么是慢查询？搜索最新资料")
+    assert not _query_requires_lookup("你现在有百炼的联网搜索吗")
 
 
 def test_weather_guard_does_not_block_another_city_or_new_region():

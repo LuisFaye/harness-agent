@@ -53,6 +53,7 @@ describe("运行状态投影", () => {
 
     expect(failed.status).toBe("failed");
     expect(failed.error?.retriable).toBe(true);
+    expect(failed.error?.message).toBe("模拟远程服务不可用");
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.terminalResult?.status).toBe("cancelled");
     expect(waiting.status).toBe("waiting_confirmation");
@@ -266,5 +267,38 @@ describe("运行状态投影", () => {
     expect(state.status).toBe("waiting_input");
     expect(state.interaction?.request_id).toBe("dbi-test");
     expect(state.interaction?.host).toBe("db.local");
+  });
+
+  it("run_completed 的失败终态会带上具体错误原因", () => {
+    const started = parseStreamEvent({
+      version: "2.0",
+      run_id: "ask-missing-tool",
+      sequence: 1,
+      type: "run_started",
+      timestamp: "2026-12-30T10:09:41Z",
+      payload: { status: "running" },
+    });
+    const completed = parseStreamEvent({
+      version: "2.0",
+      run_id: "ask-missing-tool",
+      sequence: 2,
+      type: "run_completed",
+      timestamp: "2026-12-30T10:10:04Z",
+      payload: {
+        status: "error",
+        result: {
+          run_id: "ask-missing-tool",
+          status: "error",
+          stop_reason: "模型未调用必要工具",
+          error_stage: "model_runtime",
+          response_text: "需要实时信息或外部查询，但模型没有发起任何工具调用。",
+        },
+      },
+    });
+
+    const state = [started, completed].reduce(applyRunEvent, createRunProjection());
+    expect(state.status).toBe("failed");
+    expect(state.error?.message).toBe("模型未调用必要工具");
+    expect(state.error?.stage).toBe("model_runtime");
   });
 });

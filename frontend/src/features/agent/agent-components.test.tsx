@@ -134,6 +134,33 @@ describe("Agent 核心聊天组件", () => {
     expect(textarea).toHaveValue("保留这段话 /");
   });
 
+  it("失败运行会展示具体原因，而不是笼统的稍后重试", () => {
+    const projection = {
+      ...createRunProjection({ runId: "ask-missing-tool" }),
+      status: "failed" as const,
+      error: {
+        code: "model_runtime",
+        message: "模型未调用必要工具",
+        stage: "model_runtime",
+        retriable: false,
+      },
+    };
+    render(
+      <RunInteractionCard
+        busy={false}
+        errorMessage={null}
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+        onDismissError={vi.fn()}
+        onRetry={vi.fn()}
+        projection={projection}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("运行未完成：模型未调用必要工具");
+    expect(screen.queryByText("请稍后重试。")).not.toBeInTheDocument();
+  });
+
   it("高风险确认提供明确且可禁用的确认和取消动作", () => {
     const projection = {
       ...createRunProjection({ runId: "ask-confirm" }),

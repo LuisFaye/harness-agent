@@ -29,6 +29,7 @@ from daily_agent.loop_outcomes import (
     missing_tool_call_result,
     needs_input_result,
     query_accepts_unavailable_result,
+    should_accept_unavailable_tool_explanation,
     should_report_missing_tool_call,
     should_return_needs_input,
 )
@@ -455,8 +456,11 @@ class AgentLoopRunner:
                 if should_return_needs_input(query, result):
                     result = needs_input_result(result)
                 elif should_report_missing_tool_call(query, result):
-                    logger.warning("agent loop tool selection failed after forced retry")
-                    result = missing_tool_call_result(query, result)
+                    if should_accept_unavailable_tool_explanation(result):
+                        logger.info("agent loop accepted unavailable-tool explanation after forced retry")
+                    else:
+                        logger.warning("agent loop tool selection failed after forced retry")
+                        result = missing_tool_call_result(query, result)
             if result.status != NEEDS_CONFIRMATION:
                 self.pause_store.clear(user_id=user_id, session_id=session_id)
             return result

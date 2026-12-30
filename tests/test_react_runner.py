@@ -577,6 +577,41 @@ def test_react_runner_reports_error_when_lookup_model_does_not_call_tools():
     assert "模型没有发起任何工具调用" in result.response_text
 
 
+def test_react_runner_allows_capability_question_without_tools():
+    class TextOnlyAgent:
+        def run(self, *args, **kwargs):
+            text = "没有。我这轮启用的能力里没有接入阿里云百炼的联网搜索接口。"
+            return iter([_Event("RunContent", text), _Event("RunCompleted", text)])
+
+    result = AgentLoopRunner(agent_factory=lambda **kwargs: TextOnlyAgent()).run("你现在有百炼的联网搜索吗")
+
+    assert result.status == "success"
+    assert "没有接入" in result.response_text
+    assert result.stop_reason != "模型未调用必要工具"
+
+
+def test_react_runner_accepts_unavailable_tool_explanation_after_retry():
+    class TextOnlyAgent:
+        def __init__(self):
+            self.calls = 0
+
+        def run(self, *args, **kwargs):
+            self.calls += 1
+            text = (
+                "我来帮你查询今天的新闻。"
+                if self.calls == 1
+                else "当前没有接入联网搜索工具，所以没法按关键词检索公开网页。"
+            )
+            return iter([_Event("RunContent", text), _Event("RunCompleted", text)])
+
+    agent = TextOnlyAgent()
+    result = AgentLoopRunner(agent_factory=lambda **kwargs: agent).run("联网搜索今天的三条新闻")
+
+    assert result.status == "success"
+    assert "没有接入联网搜索工具" in result.response_text
+    assert agent.calls == 2
+
+
 def test_react_runner_retries_transient_model_error_once():
     class BusyThenReadyAgent:
         def __init__(self):
