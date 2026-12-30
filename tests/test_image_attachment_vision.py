@@ -51,6 +51,38 @@ def test_attachment_tools_outline_png_without_raising(tmp_path: Path):
     assert outline["kind"] == "image"
     assert read["kind"] == "image"
     assert read["width"] == 64
+    assert read["evidence_id"] == "ev-01"
+    assert read["locator"] == "图片"
+
+
+def test_attachment_read_mints_evidence_for_pdf(tmp_path: Path):
+    from pypdf import PdfWriter
+
+    service = AttachmentService(root=tmp_path / "attachments")
+    pdf_path = tmp_path / "note.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    with pdf_path.open("wb") as handle:
+        writer.write(handle)
+    record = service.save(
+        filename=pdf_path.name,
+        content_type="application/pdf",
+        content=pdf_path.read_bytes(),
+        user_id="u1",
+        session_id="s1",
+    )
+    catalog: dict = {}
+    tools = {
+        tool.__name__: tool
+        for tool in attachment_tools(service, "u1", "s1", [record.id], evidence_catalog=catalog)
+    }
+
+    outline = tools["attachment_outline"](record.id)
+    read = tools["attachment_read"](record.id, outline["file_version"], 1, 1)
+
+    assert read["evidence_id"] == "ev-01"
+    assert catalog["ev-01"]["filename"] == "note.pdf"
+    assert catalog["ev-01"]["locator"] == "第 1 页"
 
 
 def test_model_pool_marks_qwen4_as_vision():

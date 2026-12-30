@@ -29,16 +29,36 @@ def model_pool(settings, config):
     ])
 
 
-def attachment_tools(service, user_id, session_id, ids):
+def attachment_tools(service, user_id, session_id, ids, evidence_catalog=None):
     if not ids:
         return []
     allowed = frozenset(ids)
     reader = DeepFileReader(attachment_service=service)
+    catalog = evidence_catalog if isinstance(evidence_catalog, dict) else {}
 
     def check(file_id):
         if file_id not in allowed:
             raise PermissionError("附件不属于本轮输入")
         service.get(file_id, user_id=user_id, session_id=session_id)
+
+    def mint(record, result, *, locator: str, snippet: str, source_tool: str) -> dict:
+        ev_id = f"ev-{len(catalog) + 1:02d}"
+        payload = dict(result)
+        payload["evidence_id"] = ev_id
+        payload["locator"] = locator
+        catalog[ev_id] = {
+            "evidence_id": ev_id,
+            "file_id": record.id,
+            "file_version": str(payload.get("file_version") or ""),
+            "filename": record.filename,
+            "locator": locator,
+            "snippet": str(snippet or "")[:400],
+            "source_tool": source_tool,
+            "record_kind": "source_excerpt",
+            "provenance_verified": True,
+            "invalidated": False,
+        }
+        return payload
 
     def attachment_outline(file_id: str) -> dict:
         """获取当前附件目录：PDF 页数、Excel 工作表、文本行数或图片尺寸。图片无需按页深读。"""
@@ -55,20 +75,51 @@ def attachment_tools(service, user_id, session_id, ids):
                 raise ValueError(
                     f"文件版本已变更（请求={file_version}，当前={outline.get('file_version')}），请重新获取目录。"
                 )
-            return outline
+            return mint(
+                record,
+                outline,
+                locator="图片",
+                snippet=str(outline.get("coverage") or "图片内容由视觉输入提供"),
+                source_tool="attachment_read",
+            )
         if start < 1 or end < start or end - start >= (500 if sheet else 20):
             raise ValueError("每次最多读取 500 行或 20 页。")
         if sheet:
-            return reader.read_excel_range(file_id, user_id=user_id, file_version=file_version,
-                                           sheet_name=sheet, start_row=start, end_row=end)
-        return reader.read_pdf_pages(file_id, user_id=user_id, file_version=file_version,
-                                     start_page=start, end_page=end)
+            result = reader.read_excel_range(file_id, user_id=user_id, file_version=file_version,
+                                             sheet_name=sheet, start_row=start, end_row=end)
+            rows_preview = [", ".join(str(c) for c in r if c is not None) for r in (result.get("rows") or [])[:8]]
+            return mint(
+                record,
+                result,
+                locator=f"工作表 {sheet} 第 {start}-{end} 行",
+                snippet=" ; ".join(rows_preview) or "（空范围）",
+                source_tool="attachment_read",
+            )
+        result = reader.read_pdf_pages(file_id, user_id=user_id, file_version=file_version,
+                                       start_page=start, end_page=end)
+        snippet_parts = [f"P{p['page']}: {p['text']}" for p in result.get("pages", []) if p.get("text")]
+        locator = f"第 {start} 页" if start == end else f"第 {start}-{end} 页"
+        return mint(
+            record,
+            result,
+            locator=locator,
+            snippet=" | ".join(snippet_parts) or "（所选页面无可读文本）",
+            source_tool="attachment_read",
+        )
 
     def attachment_aggregate(file_id: str, file_version: str, column: str) -> dict:
         """对 Excel 全部工作表逐行汇总指定金额列并复核合计。"""
         check(file_id)
-        return reader.aggregate_excel_full(file_id, user_id=user_id, file_version=file_version,
-                                          value_column_name=column)
+        record = service.get(file_id, user_id=user_id, session_id=session_id)
+        result = reader.aggregate_excel_full(file_id, user_id=user_id, file_version=file_version,
+                                            value_column_name=column)
+        return mint(
+            record,
+            result,
+            locator=f"全表汇总列：{column}",
+            snippet=f"rows={result.get('rows_counted')}, total={result.get('total_sum')}",
+            source_tool="attachment_aggregate",
+        )
 
     return [attachment_outline, attachment_read, attachment_aggregate]
 
@@ -130,7 +181,10 @@ class ChatTurn:
         self.config = load_config_file().get("model", {})
         # 设置页保存后立即生效：模型池按当前配置构建，不沿用进程启动时的缓存。
         self.router = model_pool(load_settings(), self.config)
-        self.tools = attachment_tools(attachments, user_id, session_id, attachment_ids)
+        self.evidence_catalog: dict[str, Any] = {}
+        self.tools = attachment_tools(
+            attachments, user_id, session_id, attachment_ids, evidence_catalog=self.evidence_catalog
+        )
         self.audit: dict[str, Any] = {}
 
     def options(self, *, images=False, pending=False, fast=False):

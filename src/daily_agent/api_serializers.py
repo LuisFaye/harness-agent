@@ -41,6 +41,7 @@ def serialize_ask_result(result: Any) -> dict[str, Any]:
             if getattr(result.execution, "citation_bundle", None)
             else None
         ),
+        "evidence_catalog": dict(getattr(result, "evidence_catalog", {}) or {}),
     }
 
 

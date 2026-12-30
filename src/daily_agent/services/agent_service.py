@@ -343,6 +343,7 @@ class AskService:
                 "trace": [item.to_metadata() for item in _prepend_trace_event(prompt_event, trace)],
                 "extracted_memories": [item.__dict__ for item in extracted],
                 "prompt_snapshot": prompt_snapshot,
+                "evidence_catalog": dict(getattr(turn, "evidence_catalog", {}) or {}),
             }
             # 模型请求体改存本地短命文件；这里再兜底剔除，避免旧路径误写进 history。
             history_metadata.pop("model_requests", None)
@@ -371,6 +372,7 @@ class AskService:
                 extracted_memories=extracted,
                 trace=_prepend_trace_event(prompt_event, trace),
                 prompt_snapshot=prompt_snapshot,
+                evidence_catalog=dict(getattr(turn, "evidence_catalog", {}) or {}),
             )
         except Exception as exc:
             error_plan = _build_error_plan(query)
