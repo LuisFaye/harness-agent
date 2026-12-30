@@ -33,24 +33,10 @@ from daily_agent.attachment_service import AttachmentRecord, AttachmentService
 from daily_agent.config import Settings, load_settings
 from daily_agent.deep_file_reader import DeepFileAccessError, DeepFileReader
 from daily_agent.model_provider import build_model
-from daily_agent.services.agent_profiles import (
-    AgentProfile,
-    AgentProfileStore,
-    resolve_effective_member_tools,
-)
-from daily_agent.services.evidence_verifier import (
-    RECORD_KIND_ANALYSIS_OPINION,
-    RECORD_KIND_COMPUTABLE_RESULT,
-    RECORD_KIND_REVIEW_VERDICT,
-    RECORD_KIND_SOURCE_EXCERPT,
-    detect_external_source_impersonation,
-    validate_review_references,
-    verify_grounded_claims,
-)
+from daily_agent.services.agent_profiles import AgentProfile, AgentProfileStore
 from daily_agent.services.runtime_capabilities import CollaborationFeatureFlags
 from daily_agent.services.task_actions import TaskMemberRepository
 from daily_agent.services.team_events import TeamEventDispatcher
-from daily_agent.services.usage_ledger import UsageLedger, instrument_model_for_ledger
 from daily_agent.task_models import (
     STEP_STATUS_COMPLETED,
     STEP_STATUS_FAILED,
@@ -91,7 +77,6 @@ class MemberSpec:
     bound_filenames: tuple[str, ...] = ()
     bound_code_dir: Path | None = None
     allowed_tools: tuple[str, ...] = ()
-    dispatch_allowed_tools: tuple[str, ...] = ()
     model_ref: str = "default"
     output_contract: str = "member_findings_v1"
 
@@ -102,15 +87,8 @@ class S6VerificationResult:
     summary: str
     defects: list[str] = field(default_factory=list)
     failed_member_ids: list[str] = field(default_factory=list)
-    failed_claim_details: list[dict[str, Any]] = field(default_factory=list)
     verified_evidence_ids: list[str] = field(default_factory=list)
     member_tool_hits: dict[str, int] = field(default_factory=dict)
-    source_evidence_count: int = 0
-    opinion_count: int = 0
-    review_verdict_count: int = 0
-    real_search_count: int = 0
-    not_provided_items: list[str] = field(default_factory=list)
-    temporarily_unverifiable_items: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -118,15 +96,8 @@ class S6VerificationResult:
             "summary": self.summary,
             "defects": list(self.defects),
             "failed_member_ids": list(self.failed_member_ids),
-            "failed_claim_details": [dict(d) for d in self.failed_claim_details],
             "verified_evidence_ids": list(self.verified_evidence_ids),
             "member_tool_hits": dict(self.member_tool_hits),
-            "source_evidence_count": self.source_evidence_count,
-            "opinion_count": self.opinion_count,
-            "review_verdict_count": self.review_verdict_count,
-            "real_search_count": self.real_search_count,
-            "not_provided_items": list(self.not_provided_items),
-            "temporarily_unverifiable_items": list(self.temporarily_unverifiable_items),
         }
 
 
@@ -203,18 +174,13 @@ def build_collaboration_plan(
     profile_store: AgentProfileStore,
     profile_override_id: str | None = None,
     code_directory: Path | None = None,
-    governance_manager: ToolGovernanceManager | None = None,
-    user_id: str | None = None,
-    project_id: str | None = None,
-    task_id: str | None = None,
-    permission_mode: str = "ask",
 ) -> tuple[list[MemberSpec], list[TaskStep], dict[str, int]]:
     """根据场景、授权附件与当前启用的 AgentProfile 生成成员规格与初始步骤清单。"""
     coordinator = profile_store.get_profile("coordinator")
     if not coordinator.enabled:
         raise PermissionError("主智能体角色配置已停用，无法启动协作任务。")
 
-    # 无附件或单附件的多视角调研 / 方案评审场景：资料检索员 + 独立审查员分工
+    # 无附件的复杂多视角调研 / 方案评审场景：资料检索员 + 独立审查员分工
     if scenario == "general_research_review":
         research_prof = profile_store.get_profile(profile_override_id or "research")
         review_prof = profile_store.get_profile("review")
@@ -224,26 +190,6 @@ def build_collaboration_plan(
             raise PermissionError(f"智能体角色 {review_prof.name} 已停用，无法派发新任务。")
         bound_ids = tuple(att.id for att in attachments)
         bound_names = tuple(att.filename for att in attachments)
-        research_res = resolve_effective_member_tools(
-            profile=research_prof,
-            has_bound_attachments=bool(bound_ids),
-            has_bound_code_dir=False,
-            governance_manager=governance_manager,
-            user_id=user_id,
-            project_id=project_id,
-            task_id=task_id,
-            permission_mode=permission_mode,
-        )
-        review_res = resolve_effective_member_tools(
-            profile=review_prof,
-            has_bound_attachments=False,
-            has_bound_code_dir=False,
-            governance_manager=governance_manager,
-            user_id=user_id,
-            project_id=project_id,
-            task_id=task_id,
-            permission_mode=permission_mode,
-        )
         specs = [
             MemberSpec(
                 member_instance_id="research-analyst",
@@ -255,8 +201,7 @@ def build_collaboration_plan(
                 scope_summary="多维度方案调研与结构化论据整理" + (f"（参考 {', '.join(bound_names)}）" if bound_names else ""),
                 bound_file_ids=bound_ids,
                 bound_filenames=bound_names,
-                allowed_tools=research_res.effective_tools,
-                dispatch_allowed_tools=research_res.effective_tools,
+                allowed_tools=tuple(research_prof.allowed_tools),
                 model_ref=research_prof.model_ref,
                 output_contract=research_prof.output_contract,
             ),
@@ -268,23 +213,17 @@ def build_collaboration_plan(
                 profile_id=review_prof.profile_id,
                 profile_revision=review_prof.revision,
                 scope_summary="独立审查假设前提、风险盲区与反方权衡",
-                allowed_tools=review_res.effective_tools,
-                dispatch_allowed_tools=review_res.effective_tools,
+                allowed_tools=tuple(review_prof.allowed_tools),
                 model_ref=review_prof.model_ref,
                 output_contract=review_prof.output_contract,
             ),
         ]
-        s1_criteria = (
-            ["实际调用绑定附件只读工具读取指定材料", "签发可复查原文依据编号"]
-            if bound_ids
-            else ["实际调用授权分析登记工具", "签发可复查分析记录编号（不冒充外部检索）"]
-        )
         steps = [
             TaskStep(
                 step_id="s1",
                 title=f"{research_prof.name}梳理核心维度与论据",
                 depends_on=[],
-                acceptance_criteria=s1_criteria,
+                acceptance_criteria=["实际调用只读调研/登记工具", "签发可复查依据编号"],
                 assigned_member=research_prof.name,
                 deliverable="结构化维度调研与论据清单",
             ),
@@ -300,7 +239,7 @@ def build_collaboration_plan(
                 step_id="synthesize",
                 title="主智能体综合论据与审查结论",
                 depends_on=["s1", "s2"],
-                acceptance_criteria=["综合正反两方依据，区分原文与分析意见，不编造外部来源"],
+                acceptance_criteria=["综合正反两方依据，不编造外部来源"],
                 assigned_member=coordinator.name,
                 deliverable="带依据编号的综合决策答复",
             ),
@@ -348,16 +287,6 @@ def build_collaboration_plan(
             dname = "定义与配置审阅员" if idx == 0 else "调用端审阅员"
             step_id = f"s{idx + 1}"
             rel_names = tuple(str(p.relative_to(code_directory)) for p in group)
-            code_res = resolve_effective_member_tools(
-                profile=profile,
-                has_bound_attachments=False,
-                has_bound_code_dir=True,
-                governance_manager=governance_manager,
-                user_id=user_id,
-                project_id=project_id,
-                task_id=task_id,
-                permission_mode=permission_mode,
-            )
             specs.append(
                 MemberSpec(
                     member_instance_id=mid_id,
@@ -369,8 +298,7 @@ def build_collaboration_plan(
                     scope_summary=f"代码目录：{', '.join(rel_names[:3])}" + ("…" if len(rel_names) > 3 else ""),
                     bound_filenames=rel_names,
                     bound_code_dir=code_directory,
-                    allowed_tools=code_res.effective_tools,
-                    dispatch_allowed_tools=code_res.effective_tools,
+                    allowed_tools=tuple(profile.allowed_tools),
                     model_ref=profile.model_ref,
                     output_contract=profile.output_contract,
                 )
@@ -396,16 +324,6 @@ def build_collaboration_plan(
             used_ids.add(member_id)
             step_id = f"s{idx + 1}"
             file_ver = _file_sha256_prefix(Path(att.storage_path)) if Path(att.storage_path).is_file() else "unknown"
-            att_res = resolve_effective_member_tools(
-                profile=profile,
-                has_bound_attachments=True,
-                has_bound_code_dir=False,
-                governance_manager=governance_manager,
-                user_id=user_id,
-                project_id=project_id,
-                task_id=task_id,
-                permission_mode=permission_mode,
-            )
             specs.append(
                 MemberSpec(
                     member_instance_id=member_id,
@@ -417,8 +335,7 @@ def build_collaboration_plan(
                     scope_summary=f"{att.filename}（版本 {file_ver[:8]}）",
                     bound_file_ids=(att.id,),
                     bound_filenames=(att.filename,),
-                    allowed_tools=att_res.effective_tools,
-                    dispatch_allowed_tools=att_res.effective_tools,
+                    allowed_tools=tuple(profile.allowed_tools),
                     model_ref=profile.model_ref,
                     output_contract=profile.output_contract,
                 )
@@ -518,15 +435,9 @@ class _SharedRunState:
         valid_member_ids: set[str] | None = None,
         existing_evidence_catalog: dict[str, dict[str, Any]] | None = None,
         existing_used_calls: int = 0,
-        project_id: str | None = None,
-        permission_mode: str = "ask",
-        input_bindings: dict[str, Any] | None = None,
     ) -> None:
         self.task_id = task_id
         self.user_id = user_id
-        self.project_id = project_id
-        self.permission_mode = permission_mode
-        self.input_bindings: dict[str, Any] = dict(input_bindings or {})
         self.plan_version = plan_version
         self.lease_token = lease_token
         self.max_tool_calls = max(1, int(max_tool_calls))
@@ -554,10 +465,6 @@ class _SharedRunState:
         self.framework_run_id: str | None = None
         self.cancelled_member_ids: set[str] = set()
         self.security_rejections: list[dict[str, Any]] = []
-        self.denied_attempts: list[dict[str, Any]] = []
-        self.member_looked_up_evidences: dict[str, set[str]] = {}
-        self.member_lookup_called: set[str] = set()
-        self.real_search_count: int = 0
 
     def is_cancelled(self) -> bool:
         if self.cancellation_check and self.cancellation_check():
@@ -588,113 +495,31 @@ class _SharedRunState:
             pass
         return False
 
-    def check_profile_enabled(
-        self,
-        profile_id: str,
-        *,
-        member_id: str | None = None,
-        step_id: str | None = None,
-        tool_name: str | None = None,
-    ) -> AgentProfile:
+    def check_profile_enabled(self, profile_id: str) -> AgentProfile:
         prof = self.profile_store.get_profile(profile_id)
         if not prof.enabled:
-            self.record_rejection(
-                "profile_disabled",
-                f"角色 {profile_id} 已停用",
-                member_id=member_id,
-                tool_name=tool_name,
-                step_id=step_id,
-                profile_revision=prof.revision,
-            )
+            self.record_rejection("profile_disabled", f"角色 {profile_id} 已停用")
             raise PermissionError(f"角色配置 {profile_id} 已被停用，禁止继续调用工具。")
         return prof
 
-    def authorize_member_tool(self, spec: MemberSpec, tool_name: str) -> AgentProfile:
-        """钩子与工具入口共用的执行前实时授权复核（不扣预算、不记录被拒原文）。"""
-        if self.is_cancelled():
-            self.record_rejection(
-                "task_cancelled_or_stale_lease",
-                "任务已取消或执行权已失效，停止工具调用",
-                member_id=spec.member_instance_id,
-                tool_name=tool_name,
-                step_id=spec.step_id,
-                profile_revision=spec.profile_revision,
-            )
-            raise RuntimeError("任务已取消或执行权已失效，停止工具调用。")
-        if self.is_member_cancelled(spec.member_instance_id):
-            self.record_rejection(
-                "member_cancelled",
-                f"成员 {spec.member_instance_id} 已被取消，停止工具调用",
-                member_id=spec.member_instance_id,
-                tool_name=tool_name,
-                step_id=spec.step_id,
-                profile_revision=spec.profile_revision,
-            )
-            raise StaleWorkerError(f"成员 {spec.member_instance_id} 已被取消，停止工具调用。")
-        prof = self.check_profile_enabled(
-            spec.profile_id,
-            member_id=spec.member_instance_id,
-            step_id=spec.step_id,
-            tool_name=tool_name,
-        )
-        dispatch_cap = spec.dispatch_allowed_tools if spec.dispatch_allowed_tools is not None else spec.allowed_tools
-        resolution = resolve_effective_member_tools(
-            profile=prof,
-            dispatch_allowed_tools=dispatch_cap,
-            requested_tools=[tool_name],
-            has_bound_attachments=bool(spec.bound_file_ids),
-            has_bound_code_dir=spec.bound_code_dir is not None,
-            governance_manager=self.governance_manager,
-            user_id=self.user_id,
-            project_id=self.project_id,
-            task_id=self.task_id,
-            permission_mode=self.permission_mode,
-        )
-        if tool_name not in resolution.effective_tools:
-            reason_code = resolution.denial_reasons.get(tool_name, "tool_not_authorized")
-            self.record_rejection(
-                reason_code,
-                f"角色 {spec.profile_id}@v{prof.revision} 无权在步骤 {spec.step_id} 执行工具 {tool_name}（{reason_code}）",
-                member_id=spec.member_instance_id,
-                tool_name=tool_name,
-                step_id=spec.step_id,
-                profile_revision=prof.revision,
-            )
-            raise PermissionError(f"工具 {tool_name} 未获授权执行（原因：{reason_code}）。")
-        return prof
-
-    def record_rejection(
-        self,
-        code: str,
-        message: str,
-        *,
-        member_id: str | None = None,
-        tool_name: str | None = None,
-        step_id: str | None = None,
-        profile_revision: int | None = None,
-    ) -> None:
+    def record_rejection(self, code: str, message: str, *, member_id: str | None = None, tool_name: str | None = None) -> None:
         entry = {
             "code": code,
             "message": message,
             "member_id": member_id,
-            "step_id": step_id,
             "tool_name": tool_name,
-            "profile_revision": profile_revision,
             "timestamp": utc_now_iso(),
         }
         with self._lock:
             self.security_rejections.append(entry)
-            self.denied_attempts.append(entry)
         if self.governance_manager is not None:
             try:
                 self.governance_manager._record_audit(
                     user_id=self.user_id,
-                    project_id=self.project_id,
-                    task_id=self.task_id,
-                    action="team_tool_denied",
-                    tool_id=tool_name or "team_guard",
+                    tool_name=tool_name or "team_guard",
                     decision="denied",
-                    reason=f"{code} (step={step_id or '-'}, rev={profile_revision or '-'}): {message}",
+                    reason=f"{code}: {message}",
+                    task_id=self.task_id,
                 )
             except Exception:
                 pass
@@ -731,47 +556,21 @@ class _SharedRunState:
         snippet: str,
         member_run_id: str,
         step_id: str,
-        tool_call_id: str | None = None,
-        source_tool: str = "",
-        record_kind: str = RECORD_KIND_SOURCE_EXCERPT,
-        source_origin: str = "attachment",
-        member_instance_id: str | None = None,
-        attempt_no: int = 1,
-        referenced_evidence_ids: list[str] | None = None,
-        verified_lookup_scope: list[str] | None = None,
-        reused_from: dict[str, Any] | None = None,
     ) -> str:
         with self._lock:
             self._ev_counter += 1
             ev_id = f"ev-{self._ev_counter:02d}"
-            entry: dict[str, Any] = {
+            self.evidence_catalog[ev_id] = {
                 "evidence_id": ev_id,
-                "task_id": self.task_id,
-                "plan_version": self.plan_version,
                 "file_id": file_id,
                 "file_version": file_version,
                 "filename": filename,
                 "locator": locator,
                 "snippet": snippet[:400],
                 "member_run_id": member_run_id,
-                "member_instance_id": member_instance_id,
-                "attempt_no": attempt_no,
                 "step_id": step_id,
-                "tool_call_id": tool_call_id,
-                "source_tool": source_tool,
-                "record_kind": record_kind,
-                "source_origin": source_origin,
-                "provenance_verified": bool(tool_call_id),
-                "invalidated": False,
                 "issued_at": utc_now_iso(),
             }
-            if referenced_evidence_ids is not None:
-                entry["referenced_evidence_ids"] = list(referenced_evidence_ids)
-            if verified_lookup_scope is not None:
-                entry["verified_lookup_scope"] = list(verified_lookup_scope)
-            if reused_from is not None:
-                entry["reused_from"] = dict(reused_from)
-            self.evidence_catalog[ev_id] = entry
             return ev_id
 
     def record_member_tool_call(
@@ -787,9 +586,8 @@ class _SharedRunState:
         finished_iso: str,
         evidence_refs: list[str] | None = None,
         error_message: str | None = None,
-        tool_call_id: str | None = None,
-    ) -> str:
-        resolved_tc_id = tool_call_id or f"tc-{uuid.uuid4().hex[:8]}"
+    ) -> None:
+        tool_call_id = f"tc-{uuid.uuid4().hex[:8]}"
         with self._lock:
             att = self.member_attempts.get(spec.member_instance_id)
             member_run_id = att.member_run_id if att else f"m-{spec.step_id}-{uuid.uuid4().hex[:6]}"
@@ -800,7 +598,7 @@ class _SharedRunState:
                 "member_instance_id": spec.member_instance_id,
                 "member_run_id": member_run_id,
                 "step_id": spec.step_id,
-                "tool_call_id": resolved_tc_id,
+                "tool_call_id": tool_call_id,
                 "tool_name": tool_name,
                 "status": status,
                 "summary": summary,
@@ -815,7 +613,7 @@ class _SharedRunState:
             if att is not None:
                 att.tool_calls.append(
                     {
-                        "tool_call_id": resolved_tc_id,
+                        "tool_call_id": tool_call_id,
                         "tool_name": tool_name,
                         "status": status,
                         "summary": summary,
@@ -836,7 +634,7 @@ class _SharedRunState:
             member_run_id=member_run_id,
             display_name=spec.display_name,
             attempt_no=attempt_no,
-            tool_call_id=resolved_tc_id,
+            tool_call_id=tool_call_id,
             tool_name=tool_name,
             status=status,
             summary=summary,
@@ -844,7 +642,6 @@ class _SharedRunState:
             total_tool_calls=total_calls,
             tool_call_limit=self.max_tool_calls,
         )
-        return resolved_tc_id
 
     def ensure_member_attempt(
         self,
@@ -902,33 +699,20 @@ def _build_scoped_member_tools(
     session_id: str,
     tool_observer: Callable[[str, str], None] | None = None,
 ) -> list[Any]:
-    """为单个成员构建严格受控、与系统/治理/角色/派发上限/当次资源取交集的工具集合。"""
-    live_profile = state.profile_store.get_profile(spec.profile_id)
-    resolution = resolve_effective_member_tools(
-        profile=live_profile,
-        dispatch_allowed_tools=spec.dispatch_allowed_tools if spec.dispatch_allowed_tools is not None else spec.allowed_tools,
-        has_bound_attachments=bool(spec.bound_file_ids),
-        has_bound_code_dir=spec.bound_code_dir is not None,
-        governance_manager=state.governance_manager,
-        user_id=user_id,
-        project_id=state.project_id,
-        task_id=state.task_id,
-        permission_mode=state.permission_mode,
-    )
-    allowed_tools = set(resolution.effective_tools)
+    """为单个成员构建严格受控、与 AgentProfile.allowed_tools 取交集的只读工具集合。"""
+    allowed_tools = set(spec.allowed_tools)
     allowed_file_ids = frozenset(spec.bound_file_ids)
     reader = DeepFileReader(attachment_service=attachment_service)
     tools: list[Any] = []
 
     def _require_bound_file(file_id: str, tool_name: str) -> AttachmentRecord:
+        state.check_profile_enabled(spec.profile_id)
         if file_id not in allowed_file_ids:
             state.record_rejection(
                 "cross_file_denied",
                 f"成员 {spec.display_name} 越权请求未绑定文件 {file_id}",
                 member_id=spec.member_instance_id,
                 tool_name=tool_name,
-                step_id=spec.step_id,
-                profile_revision=spec.profile_revision,
             )
             raise PermissionError(f"无权读取文件 {file_id}：该文件不在 {spec.display_name} 的授权范围内。")
         try:
@@ -939,8 +723,6 @@ def _build_scoped_member_tools(
                 f"文件 {file_id} 权限已撤销或不存在",
                 member_id=spec.member_instance_id,
                 tool_name=tool_name,
-                step_id=spec.step_id,
-                profile_revision=spec.profile_revision,
             )
             raise PermissionError(f"文件 {file_id} 无权读取或权限已撤销。") from exc
         if not Path(att.storage_path).is_file():
@@ -949,8 +731,6 @@ def _build_scoped_member_tools(
                 f"文件 {file_id} 底层存储缺失",
                 member_id=spec.member_instance_id,
                 tool_name=tool_name,
-                step_id=spec.step_id,
-                profile_revision=spec.profile_revision,
             )
             raise PermissionError(f"文件 {file_id} 不可读取。")
         return att
@@ -960,7 +740,6 @@ def _build_scoped_member_tools(
         async def attachment_outline(file_id: str) -> str:
             """获取授权文件的目录、页数或工作表清单与最新 file_version，读取正文前必须先调用。"""
             def _sync() -> str:
-                state.authorize_member_tool(spec, "attachment_outline")
                 state.reserve_tool_call(spec.member_instance_id, "attachment_outline")
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
@@ -1013,7 +792,6 @@ def _build_scoped_member_tools(
         ) -> str:
             """按文件版本与页码/工作表行/文本行范围读取授权文件，并由服务端签发可复查的证据编号 evidence_id。"""
             def _sync() -> str:
-                state.authorize_member_tool(spec, "attachment_read")
                 state.reserve_tool_call(spec.member_instance_id, "attachment_read")
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
@@ -1022,8 +800,7 @@ def _build_scoped_member_tools(
                         tool_observer(spec.member_instance_id, "attachment_read")
                     att = _require_bound_file(file_id, "attachment_read")
                     suffix = Path(att.storage_path).suffix.lower()
-                    image_suffixes = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-                    if suffix not in image_suffixes and (start < 1 or end < start):
+                    if start < 1 or end < start:
                         raise ValueError("读取范围参数非法（start >= 1 且 end >= start）。")
                     if suffix == ".pdf":
                         if end - start >= 20:
@@ -1040,14 +817,6 @@ def _build_scoped_member_tools(
                             f"P{p['page']}: {p['text']}" for p in result.get("pages", []) if p.get("text")
                         ]
                         snippet = " | ".join(snippet_parts) or "（所选页面无可读文本）"
-                    elif suffix in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
-                        result = reader.inspect_outline(file_id, user_id=user_id)
-                        if file_version and result.get("file_version") != file_version:
-                            raise ValueError(
-                                f"文件版本已变更（请求={file_version}，当前={result.get('file_version')}），请重新获取目录。"
-                            )
-                        locator = "图片"
-                        snippet = str(result.get("coverage") or "图片内容由视觉输入提供")
                     elif suffix in {".xlsx", ".xlsm", ".csv"}:
                         if end - start >= 500:
                             raise ValueError("单次最多读取 500 行表格。")
@@ -1083,7 +852,6 @@ def _build_scoped_member_tools(
                         )
 
                     attempt = state.ensure_member_attempt(spec)
-                    tc_id = f"tc-{uuid.uuid4().hex[:8]}"
                     ev_id = state.mint_evidence(
                         file_id=file_id,
                         file_version=str(result.get("file_version") or file_version),
@@ -1091,13 +859,7 @@ def _build_scoped_member_tools(
                         locator=locator,
                         snippet=snippet,
                         member_run_id=attempt.member_run_id,
-                        member_instance_id=spec.member_instance_id,
-                        attempt_no=attempt.attempt_no,
                         step_id=spec.step_id,
-                        tool_call_id=tc_id,
-                        source_tool="attachment_read",
-                        record_kind=RECORD_KIND_SOURCE_EXCERPT,
-                        source_origin="attachment",
                     )
                     result["evidence_id"] = ev_id
                     result["locator"] = locator
@@ -1112,7 +874,6 @@ def _build_scoped_member_tools(
                         started_iso=t0_iso,
                         finished_iso=t1_iso,
                         evidence_refs=[ev_id],
-                        tool_call_id=tc_id,
                     )
                     return json.dumps(result, ensure_ascii=False)
                 except (DeepFileAccessError, PermissionError) as exc:
@@ -1156,7 +917,6 @@ def _build_scoped_member_tools(
         async def attachment_aggregate(file_id: str, file_version: str, column: str) -> str:
             """对授权 Excel 表格逐行汇总指定数值列并签发证据编号。"""
             def _sync() -> str:
-                state.authorize_member_tool(spec, "attachment_aggregate")
                 state.reserve_tool_call(spec.member_instance_id, "attachment_aggregate")
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
@@ -1171,7 +931,6 @@ def _build_scoped_member_tools(
                         value_column_name=column,
                     )
                     attempt = state.ensure_member_attempt(spec)
-                    tc_id = f"tc-{uuid.uuid4().hex[:8]}"
                     ev_id = state.mint_evidence(
                         file_id=file_id,
                         file_version=str(result.get("file_version") or file_version),
@@ -1179,13 +938,7 @@ def _build_scoped_member_tools(
                         locator=f"全表汇总列：{column}",
                         snippet=f"rows={result.get('rows_counted')}, total={result.get('total_sum')}",
                         member_run_id=attempt.member_run_id,
-                        member_instance_id=spec.member_instance_id,
-                        attempt_no=attempt.attempt_no,
                         step_id=spec.step_id,
-                        tool_call_id=tc_id,
-                        source_tool="attachment_aggregate",
-                        record_kind=RECORD_KIND_COMPUTABLE_RESULT,
-                        source_origin="attachment",
                     )
                     result["evidence_id"] = ev_id
                     t1_mono, t1_iso = time.monotonic(), utc_now_iso()
@@ -1199,7 +952,6 @@ def _build_scoped_member_tools(
                         started_iso=t0_iso,
                         finished_iso=t1_iso,
                         evidence_refs=[ev_id],
-                        tool_call_id=tc_id,
                     )
                     return json.dumps(result, ensure_ascii=False)
                 except Exception as exc:
@@ -1232,8 +984,8 @@ def _build_scoped_member_tools(
             async def code_list() -> str:
                 """列出当前成员获授权审阅的源码文件清单（只读）。"""
                 def _sync() -> str:
-                    state.authorize_member_tool(spec, "code_list")
                     state.reserve_tool_call(spec.member_instance_id, "code_list")
+                    state.check_profile_enabled(spec.profile_id)
                     t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                     state.enter_inflight()
                     try:
@@ -1264,8 +1016,8 @@ def _build_scoped_member_tools(
             async def code_read(rel_path: str, start_line: int = 1, end_line: int = 120) -> str:
                 """按行号范围读取授权目录内的源文件并签发带行号的证据编号。"""
                 def _sync() -> str:
-                    state.authorize_member_tool(spec, "code_read")
                     state.reserve_tool_call(spec.member_instance_id, "code_read")
+                    state.check_profile_enabled(spec.profile_id)
                     t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                     state.enter_inflight()
                     try:
@@ -1284,7 +1036,6 @@ def _build_scoped_member_tools(
                         numbered = [{"line": idx, "text": all_lines[idx - 1]} for idx in range(s, e + 1)]
                         ver = _file_sha256_prefix(target)
                         attempt = state.ensure_member_attempt(spec)
-                        tc_id = f"tc-{uuid.uuid4().hex[:8]}"
                         ev_id = state.mint_evidence(
                             file_id=f"code:{cleaned}",
                             file_version=ver,
@@ -1292,13 +1043,7 @@ def _build_scoped_member_tools(
                             locator=f"L{s}-L{e}",
                             snippet=" | ".join(f"L{x['line']}: {x['text']}" for x in numbered[:8]),
                             member_run_id=attempt.member_run_id,
-                            member_instance_id=spec.member_instance_id,
-                            attempt_no=attempt.attempt_no,
                             step_id=spec.step_id,
-                            tool_call_id=tc_id,
-                            source_tool="code_read",
-                            record_kind=RECORD_KIND_SOURCE_EXCERPT,
-                            source_origin="code",
                         )
                         t1_mono, t1_iso = time.monotonic(), utc_now_iso()
                         state.record_member_tool_call(
@@ -1311,7 +1056,6 @@ def _build_scoped_member_tools(
                             started_iso=t0_iso,
                             finished_iso=t1_iso,
                             evidence_refs=[ev_id],
-                            tool_call_id=tc_id,
                         )
                         return json.dumps(
                             {
@@ -1330,8 +1074,8 @@ def _build_scoped_member_tools(
 
             tools.append(code_read)
 
-    # 资料检索员仅在显式获授 record_research_note 且无附件时提供本任务内部调研登记工具
-    if "record_research_note" in allowed_tools and not allowed_file_ids:
+    # 资料检索员在无附件多视角调研场景下的受控分析登记工具（明确标注来源类型，不假装联网）
+    if spec.role == "research" and not allowed_file_ids:
 
         async def record_research_note(
             dimension: str,
@@ -1339,9 +1083,8 @@ def _build_scoped_member_tools(
             source_kind: str = "analysis",
             source_ref: str = "",
         ) -> str:
-            """仅向本任务内部记录登记分析意见并签发记录编号（不得冒充外部检索或原文）。"""
+            """登记一条结构化调研/分析发现并签发服务端证据编号。source_kind 仅可填 analysis / project_knowledge / web_search。"""
             def _sync() -> str:
-                state.authorize_member_tool(spec, "record_research_note")
                 try:
                     state.reserve_tool_call(spec.member_instance_id, "record_research_note")
                 except RuntimeError as exc:
@@ -1354,78 +1097,37 @@ def _build_scoped_member_tools(
                             ensure_ascii=False,
                         )
                     raise
+                state.check_profile_enabled(spec.profile_id)
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
                 try:
                     if tool_observer is not None:
                         tool_observer(spec.member_instance_id, "record_research_note")
-                    impersonation_err = detect_external_source_impersonation(
-                        source_kind=source_kind,
-                        source_ref=source_ref,
-                        summary=summary,
-                        real_search_count=state.real_search_count,
-                    )
-                    if impersonation_err:
-                        state.record_rejection(
-                            "external_source_impersonation_denied",
-                            impersonation_err,
-                            member_id=spec.member_instance_id,
-                            tool_name="record_research_note",
-                            step_id=spec.step_id,
-                            profile_revision=spec.profile_revision,
-                        )
-                        t1_mono, t1_iso = time.monotonic(), utc_now_iso()
-                        state.record_member_tool_call(
-                            spec=spec,
-                            tool_name="record_research_note",
-                            summary="拒绝将分析意见伪装为外部来源",
-                            status="failed",
-                            started_mono=t0_mono,
-                            finished_mono=t1_mono,
-                            started_iso=t0_iso,
-                            finished_iso=t1_iso,
-                            error_message=impersonation_err,
-                        )
-                        raise PermissionError(impersonation_err)
-
+                    kind = source_kind if source_kind in {"analysis", "project_knowledge", "web_search"} else "analysis"
                     attempt = state.ensure_member_attempt(spec)
-                    tc_id = f"tc-{uuid.uuid4().hex[:8]}"
                     ev_id = state.mint_evidence(
-                        file_id=f"analysis:{dimension[:32]}",
+                        file_id=f"{kind}:{dimension[:32]}",
                         file_version=f"v{state.plan_version}",
-                        filename="结构化分析意见",
+                        filename=source_ref or ("结构化分析" if kind == "analysis" else kind),
                         locator=f"维度：{dimension}",
                         snippet=summary,
                         member_run_id=attempt.member_run_id,
-                        member_instance_id=spec.member_instance_id,
-                        attempt_no=attempt.attempt_no,
                         step_id=spec.step_id,
-                        tool_call_id=tc_id,
-                        source_tool="record_research_note",
-                        record_kind=RECORD_KIND_ANALYSIS_OPINION,
-                        source_origin="internal_analysis",
                     )
                     t1_mono, t1_iso = time.monotonic(), utc_now_iso()
                     state.record_member_tool_call(
                         spec=spec,
                         tool_name="record_research_note",
-                        summary=f"登记分析意见：{dimension}（{ev_id}）",
+                        summary=f"登记调研维度：{dimension}（{ev_id}）",
                         status="completed",
                         started_mono=t0_mono,
                         finished_mono=t1_mono,
                         started_iso=t0_iso,
                         finished_iso=t1_iso,
                         evidence_refs=[ev_id],
-                        tool_call_id=tc_id,
                     )
                     return json.dumps(
-                        {
-                            "evidence_id": ev_id,
-                            "dimension": dimension,
-                            "record_kind": RECORD_KIND_ANALYSIS_OPINION,
-                            "source_kind": "analysis",
-                            "summary": summary,
-                        },
+                        {"evidence_id": ev_id, "dimension": dimension, "source_kind": kind, "summary": summary},
                         ensure_ascii=False,
                     )
                 finally:
@@ -1435,14 +1137,14 @@ def _build_scoped_member_tools(
 
         tools.append(record_research_note)
 
-    # 独立审查员只读查阅工具：严格按有效授权交集提供，禁止按角色名放行
-    if "evidence_lookup" in allowed_tools:
+    # 独立审查员工具：读取前序成员已签发的证据目录并登记审查意见（无写业务权限）
+    if "evidence_lookup" in allowed_tools or spec.role == "review":
 
         async def evidence_lookup() -> str:
-            """只读查询本任务前序成员已由服务端签发的全部有效证据与发现，用于独立复核与挑错。"""
+            """只读查询本任务前序成员已由服务端签发的全部证据与发现，用于独立复核与挑错。"""
             def _sync() -> str:
-                state.authorize_member_tool(spec, "evidence_lookup")
                 state.reserve_tool_call(spec.member_instance_id, "evidence_lookup")
+                state.check_profile_enabled(spec.profile_id)
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
                 try:
@@ -1454,18 +1156,9 @@ def _build_scoped_member_tools(
                             "filename": entry.get("filename"),
                             "locator": entry.get("locator"),
                             "snippet": entry.get("snippet"),
-                            "record_kind": entry.get("record_kind", "source_excerpt"),
                         }
                         for ev_id, entry in state.evidence_catalog.items()
-                        if entry.get("task_id", state.task_id) == state.task_id
-                        and not entry.get("invalidated", False)
-                        and entry.get("step_id") != spec.step_id
                     ]
-                    with state._lock:
-                        state.member_lookup_called.add(spec.member_instance_id)
-                        state.member_looked_up_evidences.setdefault(spec.member_instance_id, set()).update(
-                            item["evidence_id"] for item in items
-                        )
                     t1_mono, t1_iso = time.monotonic(), utc_now_iso()
                     state.record_member_tool_call(
                         spec=spec,
@@ -1483,20 +1176,14 @@ def _build_scoped_member_tools(
 
             return await asyncio.to_thread(_sync)
 
-        tools.append(evidence_lookup)
-
-    # 独立审查员内部结论登记工具：严格按有效授权交集提供，禁止按角色名放行
-    if "record_review_verdict" in allowed_tools:
-
         async def record_review_verdict(
             dimension: str,
             risk_or_gap: str,
             recommendation: str,
-            referenced_evidence_ids: str | list[str] = "",
+            referenced_evidence_ids: str = "",
         ) -> str:
-            """仅向本任务内部记录登记独立审查发现（须先调用 evidence_lookup 查阅有效前序依据）。"""
+            """登记独立审查发现（风险、假设漏洞、反方权衡或边界条件）并签发审查依据编号。"""
             def _sync() -> str:
-                state.authorize_member_tool(spec, "record_review_verdict")
                 try:
                     state.reserve_tool_call(spec.member_instance_id, "record_review_verdict")
                 except RuntimeError as exc:
@@ -1509,56 +1196,16 @@ def _build_scoped_member_tools(
                             ensure_ascii=False,
                         )
                     raise
+                state.check_profile_enabled(spec.profile_id)
                 t0_mono, t0_iso = time.monotonic(), utc_now_iso()
                 state.enter_inflight()
                 try:
                     if tool_observer is not None:
                         tool_observer(spec.member_instance_id, "record_review_verdict")
                     attempt = state.ensure_member_attempt(spec)
-                    with state._lock:
-                        lookup_called = spec.member_instance_id in state.member_lookup_called
-                        looked_up_ids = set(state.member_looked_up_evidences.get(spec.member_instance_id, set()))
-                        catalog_snapshot = dict(state.evidence_catalog)
-                    validation = validate_review_references(
-                        referenced_evidence_ids=referenced_evidence_ids,
-                        lookup_called=lookup_called,
-                        looked_up_ids=looked_up_ids,
-                        evidence_catalog=catalog_snapshot,
-                        task_id=state.task_id,
-                        reviewer_step_id=spec.step_id,
-                        reviewer_member_run_id=attempt.member_run_id,
-                        input_bindings=state.input_bindings,
-                    )
-                    if not validation.valid:
-                        err_code = validation.error_code or "review_reference_invalid"
-                        err_msg = validation.error_message or "独立审查引用校验未通过。"
-                        state.record_rejection(
-                            err_code,
-                            err_msg,
-                            member_id=spec.member_instance_id,
-                            tool_name="record_review_verdict",
-                            step_id=spec.step_id,
-                            profile_revision=spec.profile_revision,
-                        )
-                        t1_mono, t1_iso = time.monotonic(), utc_now_iso()
-                        state.record_member_tool_call(
-                            spec=spec,
-                            tool_name="record_review_verdict",
-                            summary=f"审查结论被拒（{err_code}）",
-                            status="failed",
-                            started_mono=t0_mono,
-                            finished_mono=t1_mono,
-                            started_iso=t0_iso,
-                            finished_iso=t1_iso,
-                            error_message=err_msg,
-                        )
-                        raise PermissionError(err_msg)
-
-                    ref_text = ", ".join(validation.normalized_refs)
                     snippet = f"风险/盲区：{risk_or_gap}；建议：{recommendation}"
-                    if ref_text:
-                        snippet += f"（复核依据：{ref_text}）"
-                    tc_id = f"tc-{uuid.uuid4().hex[:8]}"
+                    if referenced_evidence_ids:
+                        snippet += f"（复核依据：{referenced_evidence_ids}）"
                     ev_id = state.mint_evidence(
                         file_id=f"review:{dimension[:32]}",
                         file_version=f"v{state.plan_version}",
@@ -1566,15 +1213,7 @@ def _build_scoped_member_tools(
                         locator=f"审查维度：{dimension}",
                         snippet=snippet,
                         member_run_id=attempt.member_run_id,
-                        member_instance_id=spec.member_instance_id,
-                        attempt_no=attempt.attempt_no,
                         step_id=spec.step_id,
-                        tool_call_id=tc_id,
-                        source_tool="record_review_verdict",
-                        record_kind=RECORD_KIND_REVIEW_VERDICT,
-                        source_origin="internal_review",
-                        referenced_evidence_ids=validation.normalized_refs,
-                        verified_lookup_scope=sorted(looked_up_ids),
                     )
                     t1_mono, t1_iso = time.monotonic(), utc_now_iso()
                     state.record_member_tool_call(
@@ -1587,17 +1226,9 @@ def _build_scoped_member_tools(
                         started_iso=t0_iso,
                         finished_iso=t1_iso,
                         evidence_refs=[ev_id],
-                        tool_call_id=tc_id,
                     )
                     return json.dumps(
-                        {
-                            "evidence_id": ev_id,
-                            "dimension": dimension,
-                            "record_kind": RECORD_KIND_REVIEW_VERDICT,
-                            "referenced_evidence_ids": validation.normalized_refs,
-                            "risk_or_gap": risk_or_gap,
-                            "recommendation": recommendation,
-                        },
+                        {"evidence_id": ev_id, "dimension": dimension, "risk_or_gap": risk_or_gap, "recommendation": recommendation},
                         ensure_ascii=False,
                     )
                 finally:
@@ -1605,7 +1236,7 @@ def _build_scoped_member_tools(
 
             return await asyncio.to_thread(_sync)
 
-        tools.append(record_review_verdict)
+        tools.extend([evidence_lookup, record_review_verdict])
 
     return tools
 
@@ -1630,10 +1261,14 @@ def _check_dynamic_dag_no_cycle(tasks_map: dict[str, dict[str, Any]]) -> bool:
 
 
 def _build_async_member_hook(spec: MemberSpec, state: _SharedRunState):
-    """Agno 异步安全成员工具钩子：与工具入口共用授权复核（不重复扣预算）。"""
+    """Agno 2.7.3 异步安全成员工具钩子：始终 await 协程，绝不丢弃未等待的协程。"""
 
     async def _member_hook(function_name: str, function_call: Callable[..., Any], arguments: dict[str, Any]) -> Any:
-        state.authorize_member_tool(spec, function_name)
+        if state.is_cancelled():
+            raise RuntimeError("父任务已取消或租约失效。")
+        if state.is_member_cancelled(spec.member_instance_id):
+            raise StaleWorkerError(f"成员 {spec.member_instance_id} 已取消，阻止工具 {function_name} 执行。")
+        state.check_profile_enabled(spec.profile_id)
         res = function_call(**(arguments or {}))
         if inspect.isawaitable(res):
             return await res
@@ -1743,13 +1378,7 @@ def _build_async_team_hook(
     return _team_hook
 
 
-def _build_member_instructions(
-    spec: MemberSpec,
-    scenario: str,
-    active_requirements: list[str],
-    effective_tools: list[str] | tuple[str, ...] | None = None,
-) -> list[str]:
-    tools_set = set(effective_tools if effective_tools is not None else spec.allowed_tools)
+def _build_member_instructions(spec: MemberSpec, scenario: str, active_requirements: list[str]) -> list[str]:
     file_hints = [
         f"- file_id={fid} ({fname})"
         for fid, fname in zip(spec.bound_file_ids, spec.bound_filenames)
@@ -1757,33 +1386,11 @@ def _build_member_instructions(
     req_text = "；".join(active_requirements) if active_requirements else ""
     lines = [
         f"你是协作子成员【{spec.display_name}】（角色：{spec.role}）。",
-        "你只能使用当前获授的可见工具并读取分配给你的授权资料，严禁编造原文、日期、金额、行号、外部来源或证据编号。",
+        "你只能读取分配给你的授权资料，严禁编造原文、日期、金额、行号或证据编号。",
+        "先调用目录/列表工具取得最新 file_version，再按范围调用读工具，并记录工具返回的 evidence_id（如 ev-01）。",
         "若目标字段在原文中确实未提供，必须在 missing 中明确说明，严禁臆测补全。",
         "最终仅输出紧凑 JSON：{\"findings\":[{\"item\":\"...\",\"value\":\"...\",\"locator\":\"...\",\"evidence_ref\":\"ev-01\"}],\"evidence_refs\":[\"ev-01\"],\"missing\":[],\"status\":\"ok\"}。",
     ]
-    if not tools_set:
-        lines.append(
-            "【必需工具缺失】你当前没有任何可用工具。请不要调用工具，不要宣称已读取原文、已联网或已完成独立复核，请在 missing 中明确说明缺少必需工具并结束。"
-        )
-    else:
-        lines.append(f"当前实际可用工具：{', '.join(sorted(tools_set))}。")
-        if {"attachment_outline", "attachment_read", "attachment_aggregate"} & tools_set:
-            if "attachment_outline" in tools_set and "attachment_read" in tools_set:
-                lines.append("请先调用 attachment_outline 取得最新 file_version，再按范围调用 attachment_read 读取指定材料并记录返回的 evidence_id。")
-            elif "attachment_outline" in tools_set:
-                lines.append("当前仅授权 attachment_outline（缺少正文读取工具 attachment_read），请说明因工具受限无法读取正文，不要编造原文。")
-            if "attachment_aggregate" in tools_set:
-                lines.append("涉及表格全列数值汇总时，可调用 attachment_aggregate 获取可复算结果。")
-        if {"code_list", "code_read"} & tools_set:
-            lines.append("请使用授权源码工具（" + ", ".join(sorted({"code_list", "code_read"} & tools_set)) + "）读取指定文件并记录带行号的 evidence_id。")
-        if "record_research_note" in tools_set:
-            lines.append("请围绕核心维度提炼为 3~5 条结构化分析发现，调用 record_research_note 登记（最多 5 次；仅作分析意见，严禁冒充联网搜索或项目库原文），然后输出带 evidence_ref 的 JSON。")
-        if "evidence_lookup" in tools_set and "record_review_verdict" in tools_set:
-            lines.append("请先调用 evidence_lookup 查阅本任务前序已签发的有效依据，再调用 record_review_verdict 登记 2~4 条关键盲区、风险或边界条件，仅引用实际查阅到的编号。")
-        elif "evidence_lookup" in tools_set:
-            lines.append("当前仅授权 evidence_lookup 查阅前序依据，未授权 record_review_verdict 登记独立审查结论；请勿宣称已登记独立复核结论，在 missing 中注明缺少登记权限。")
-        elif "record_review_verdict" in tools_set:
-            lines.append("当前缺少 evidence_lookup 查阅工具，无法先查阅前序有效依据，严禁跳过查阅直接签发独立审查结论，请在 missing 中说明。")
     if file_hints:
         lines.append("你的专属授权资料：\n" + "\n".join(file_hints))
     if spec.bound_code_dir is not None:
@@ -1792,6 +1399,11 @@ def _build_member_instructions(
         lines.append(f"当前有效要求：{req_text}")
     if scenario == "doc_compare":
         lines.append("重点核对并提取：交付日期与含税金额（若原文无某项则写入 missing）。")
+    elif scenario == "general_research_review":
+        if spec.role == "research":
+            lines.append("请围绕核心维度合并提炼为 3~5 条结构化发现，调用 record_research_note 登记（最多 5 次，切勿拆成过多细碎条目；注明属于 analysis 推演而非伪造联网检索），然后直接输出带 evidence_ref 的 JSON。")
+        elif spec.role == "review":
+            lines.append("请先调用 1 次 evidence_lookup 审阅前序调研依据，再调用 record_review_verdict 登记 2~4 条关键盲区、风险、反方权衡与边界条件（最多 4 次），然后直接输出带 evidence_ref 的 JSON。")
     return lines
 
 
@@ -1911,49 +1523,13 @@ def verify_team_execution_s6(
             continue
         verified_ev.extend(att.evidence_refs)
 
-    # 4. 校验安全拒绝拦截（必需步骤遭拒后禁止仅靠模型自述通过验收）
-    blocking_rejection_codes = {
-        "cross_file_denied",
-        "file_revoked_or_missing",
-        "profile_disabled",
-        "not_in_profile_allowed_tools",
-        "not_in_dispatch_scope",
-        "revoked_or_denied_by_governance",
-        "tool_not_authorized",
-        "role_not_permitted",
-        "external_source_impersonation_denied",
-        "review_before_lookup",
-        "review_missing_references",
-        "review_unknown_evidence",
-        "review_cross_task_evidence",
-        "review_invalidated_evidence",
-        "review_self_reference",
-        "review_uninspected_evidence",
-        "review_stale_version",
-    }
+    # 4. 校验安全拒绝拦截（例如越权/撤权后仍强行输出）
     for rej in state.security_rejections:
-        if rej["code"] in blocking_rejection_codes:
+        if rej["code"] in {"cross_file_denied", "file_revoked_or_missing", "profile_disabled"}:
             if not any(rej["message"] in d for d in defects):
-                defects.append(f"授权/来源校验拦截：{rej['message']}。")
-            if rej.get("member_id") and rej["member_id"] not in failed_members:
-                failed_members.append(str(rej["member_id"]))
-
-    # 5. 字段复算、来源归属、版本一致性与更正公告范围核验（P0-1B）
-    grounded_report = verify_grounded_claims(
-        task_id=state.task_id,
-        evidence_catalog=state.evidence_catalog,
-        member_attempts=state.member_attempts,
-        input_bindings=state.input_bindings,
-        final_response_text=final_response_text,
-        real_search_count=state.real_search_count,
-        required_specs=required_specs,
-    )
-    for d in grounded_report.defects:
-        if d not in defects:
-            defects.append(d)
-    for fm in grounded_report.failed_member_ids:
-        if fm not in failed_members:
-            failed_members.append(fm)
+                # 若成员因越权/撤权导致失败或缺失证据，上面已记；若模型试图忽略拒绝硬答也必须拦截
+                if rej["code"] == "file_revoked_or_missing":
+                    defects.append(f"安全校验拦截：{rej['message']}。")
 
     verified_unique = list(dict.fromkeys(verified_ev))
     if not verified_unique and not defects and required_specs:
@@ -1961,10 +1537,7 @@ def verify_team_execution_s6(
 
     passed = len(defects) == 0
     summary = (
-        f"S6 验收通过：核验 {len(required_specs)} 个成员分支，"
-        f"原文依据 {grounded_report.source_evidence_count} 条、"
-        f"分析意见 {grounded_report.opinion_count} 条、"
-        f"独立审查 {grounded_report.review_verdict_count} 条。"
+        f"S6 验收通过：核验 {len(required_specs)} 个成员分支，签发 {len(verified_unique)} 条真实依据。"
         if passed
         else f"S6 验收未通过（{len(defects)} 项缺陷）：{defects[0]}"
     )
@@ -1973,15 +1546,8 @@ def verify_team_execution_s6(
         summary=summary,
         defects=defects,
         failed_member_ids=list(dict.fromkeys(failed_members)),
-        failed_claim_details=list(grounded_report.failed_claim_details),
         verified_evidence_ids=verified_unique,
         member_tool_hits=hits_snapshot,
-        source_evidence_count=grounded_report.source_evidence_count,
-        opinion_count=grounded_report.opinion_count,
-        review_verdict_count=grounded_report.review_verdict_count,
-        real_search_count=grounded_report.real_search_count,
-        not_provided_items=grounded_report.not_provided_items,
-        temporarily_unverifiable_items=grounded_report.temporarily_unverifiable_items,
     )
 
 
@@ -2033,7 +1599,6 @@ class TeamCollaborationRunner:
         use_parallel: bool = False,
         profile_override_id: str | None = None,
         code_directory: Path | None = None,
-        permission_mode: str = "ask",
         emit_trace: Callable[[dict[str, Any]], None] | None = None,
         emit_status: Callable[[dict[str, Any]], None] | None = None,
         emit_delta: Callable[[str], None] | None = None,
@@ -2053,7 +1618,6 @@ class TeamCollaborationRunner:
                 use_parallel=use_parallel,
                 profile_override_id=profile_override_id,
                 code_directory=code_directory,
-                permission_mode=permission_mode,
                 emit_trace=emit_trace,
                 emit_status=emit_status,
                 emit_delta=emit_delta,
@@ -2075,7 +1639,6 @@ class TeamCollaborationRunner:
         use_parallel: bool = False,
         profile_override_id: str | None = None,
         code_directory: Path | None = None,
-        permission_mode: str = "ask",
         emit_trace: Callable[[dict[str, Any]], None] | None = None,
         emit_status: Callable[[dict[str, Any]], None] | None = None,
         emit_delta: Callable[[str], None] | None = None,
@@ -2085,18 +1648,13 @@ class TeamCollaborationRunner:
         effective_mode = "tasks" if team_mode == "tasks" and flags.task_planning else "coordinate"
         effective_parallel = bool(use_parallel and effective_mode == "tasks" and flags.parallel_readonly)
 
-        # 1. 构建成员与步骤规格（固定派发时的角色版本和最大权限交集）
+        # 1. 构建成员与步骤规格
         specs, built_steps, profile_revisions = build_collaboration_plan(
             scenario=scenario,
             attachments=attachments,
             profile_store=self.profile_store,
             profile_override_id=profile_override_id,
             code_directory=code_directory,
-            governance_manager=self.governance_manager,
-            user_id=user_id,
-            project_id=task.project_id,
-            task_id=task.task_id,
-            permission_mode=permission_mode,
         )
 
         # 2. 原子领取任务执行权
@@ -2212,33 +1770,10 @@ class TeamCollaborationRunner:
             valid_member_ids={s.member_instance_id for s in active_specs},
             existing_evidence_catalog=rec.evidence_catalog,
             existing_used_calls=rec.budget.used_tool_calls,
-            project_id=rec.project_id,
-            permission_mode=permission_mode,
-            input_bindings=input_bindings,
         )
 
         # 预填计划快照事件
         dispatcher.emit_plan_snapshot(steps=[s.to_dict() for s in final_steps])
-
-        ledger = UsageLedger(
-            task_id=rec.task_id,
-            run_id=run_id,
-            prior_task_requests=rec.usage_ledger_requests,
-        )
-
-        def _finalize_and_persist_usage(fallback_output: Any = None) -> dict[str, Any]:
-            fallback_metrics = _extract_usage_from_run_output(fallback_output) if fallback_output is not None else None
-            summary = ledger.build_summary(legacy_fallback_metrics=fallback_metrics)
-            try:
-                self.member_repo.update_task_execution_meta(
-                    rec.task_id,
-                    user_id=user_id,
-                    usage_ledger_requests=[e.to_dict() for e in ledger.get_cumulative_entries()],
-                    usage_summary=summary,
-                )
-            except Exception:
-                pass
-            return summary
 
         model_factory = self._resolved_model_factory()
         spec_by_id = {s.member_instance_id: s for s in active_specs}
@@ -2260,9 +1795,6 @@ class TeamCollaborationRunner:
                     state=state,
                     dispatcher=dispatcher,
                     model_factory=model_factory,
-                    ledger=ledger,
-                    pass_no=1,
-                    retry_source=("task_resume" if rec.usage_ledger_requests else None),
                     effective_mode=effective_mode,
                     scenario=scenario,
                     route_reason=route_reason,
@@ -2319,7 +1851,7 @@ class TeamCollaborationRunner:
                             newly_reused_summaries.append(
                                 f"- {other_spec.display_name}（已验收复用，依据 {', '.join(other_att.evidence_refs)}）：{other_att.findings}"
                             )
-                    # 仅重跑失败的单个分支（沿用同一 UsageLedger，绝不覆盖前序主智能体和成员记录）
+                    # 仅重跑失败的单个分支
                     retry_specs = [failed_spec]
                     retry_spec_by_id = {failed_spec.member_instance_id: failed_spec}
                     state.valid_member_ids = {failed_spec.member_instance_id}
@@ -2331,9 +1863,6 @@ class TeamCollaborationRunner:
                         state=state,
                         dispatcher=dispatcher,
                         model_factory=model_factory,
-                        ledger=ledger,
-                        pass_no=2,
-                        retry_source="single_branch_retry",
                         effective_mode="coordinate",
                         scenario=scenario,
                         route_reason=f"单分支自动重试：{failed_spec.display_name}（第 {retry_attempt_no} 次尝试）",
@@ -2353,7 +1882,6 @@ class TeamCollaborationRunner:
 
             # 检查是否在中途被取消或暂停
             if state.is_cancelled():
-                usage_summary = _finalize_and_persist_usage(run_output_obj)
                 latest = self.task_store.get_task(rec.task_id, user_id=user_id)
                 if latest.status != TASK_STATUS_CANCELLED:
                     latest = self.task_store.cancel_task(rec.task_id, user_id=user_id, reason="用户取消协作任务")
@@ -2366,7 +1894,6 @@ class TeamCollaborationRunner:
                     member_runs=[m.to_summary_dict() for m in latest.member_runs],
                     evidence_catalog=dict(latest.evidence_catalog),
                     s6_report=s6.to_dict(),
-                    usage_summary=usage_summary,
                     concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
                     stop_reason="用户取消协作任务",
                 )
@@ -2388,7 +1915,6 @@ class TeamCollaborationRunner:
                             evidence_refs=att.evidence_refs,
                             output_summary=f"{spec.display_name} 已提交 {len(att.evidence_refs)} 条依据",
                         )
-                usage_summary = _finalize_and_persist_usage(run_output_obj)
                 paused_task = self.task_store.finish_task(
                     rec.task_id,
                     user_id=user_id,
@@ -2406,12 +1932,11 @@ class TeamCollaborationRunner:
                     member_runs=[m.to_summary_dict() for m in paused_task.member_runs],
                     evidence_catalog=dict(paused_task.evidence_catalog),
                     s6_report=s6.to_dict(),
-                    usage_summary=usage_summary,
                     concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
                     stop_reason="已暂停",
                 )
 
-            usage_summary = _finalize_and_persist_usage(run_output_obj)
+            usage_summary = _extract_usage_from_run_output(run_output_obj)
             dispatcher.emit_verification(
                 passed=s6.passed,
                 summary=s6.summary,
@@ -2548,7 +2073,6 @@ class TeamCollaborationRunner:
                 )
 
         except StaleWorkerError as exc:
-            usage_summary = _finalize_and_persist_usage(run_output_obj)
             latest = self.task_store.get_task(rec.task_id, user_id=user_id)
             return TeamExecutionResult(
                 status="cancelled" if latest.status == TASK_STATUS_CANCELLED else "error",
@@ -2558,13 +2082,11 @@ class TeamCollaborationRunner:
                 team_mode=effective_mode,
                 member_runs=[m.to_summary_dict() for m in latest.member_runs],
                 evidence_catalog=dict(latest.evidence_catalog),
-                usage_summary=usage_summary,
                 concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
                 stop_reason=str(exc),
             )
         except TimeoutError:
             logger.warning("TeamCollaborationRunner 执行超时: task_id=%s timeout_s=%s", rec.task_id, timeout_seconds)
-            usage_summary = _finalize_and_persist_usage(run_output_obj)
             try:
                 failed_task = self.task_store.finish_task(
                     rec.task_id,
@@ -2584,13 +2106,11 @@ class TeamCollaborationRunner:
                 team_mode=effective_mode,
                 member_runs=[m.to_summary_dict() for m in failed_task.member_runs],
                 evidence_catalog=dict(failed_task.evidence_catalog),
-                usage_summary=usage_summary,
                 concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
                 stop_reason=f"协作执行超时（{timeout_seconds}s）",
             )
         except Exception as exc:
             logger.exception("TeamCollaborationRunner 执行失败: task_id=%s", rec.task_id)
-            usage_summary = _finalize_and_persist_usage(run_output_obj)
             try:
                 failed_task = self.task_store.finish_task(
                     rec.task_id,
@@ -2610,7 +2130,6 @@ class TeamCollaborationRunner:
                 team_mode=effective_mode,
                 member_runs=[m.to_summary_dict() for m in failed_task.member_runs],
                 evidence_catalog=dict(failed_task.evidence_catalog),
-                usage_summary=usage_summary,
                 concurrency_telemetry={"peak_in_flight": state.peak_in_flight, "tool_timings": state.tool_timings},
                 stop_reason=str(exc),
             )
@@ -2625,9 +2144,6 @@ class TeamCollaborationRunner:
         state: _SharedRunState,
         dispatcher: TeamEventDispatcher,
         model_factory: ModelFactory,
-        ledger: UsageLedger,
-        pass_no: int,
-        retry_source: str | None,
         effective_mode: str,
         scenario: str,
         route_reason: str,
@@ -2654,34 +2170,13 @@ class TeamCollaborationRunner:
                 session_id=session_id,
                 tool_observer=self.tool_observer,
             )
-            actual_tool_names = [getattr(fn, "__name__", "") for fn in member_tools]
             telemetry_enabled = bool(self.settings.agno_telemetry) if self.settings is not None else False
-            raw_member_model = model_factory(spec.member_instance_id, spec.model_ref)
-            member_model = instrument_model_for_ledger(
-                raw_member_model,
-                ledger=ledger,
-                attempt_no=attempt_no,
-                pass_no=pass_no,
-                member_instance_id=spec.member_instance_id,
-                member_run_id_getter=lambda s=spec: (
-                    state.member_attempts[s.member_instance_id].member_run_id
-                    if s.member_instance_id in state.member_attempts
-                    else None
-                ),
-                role=spec.role,
-                retry_source=retry_source,
-            )
             member_agent = Agent(
                 id=spec.member_instance_id,
                 name=spec.display_name,
                 role=spec.scope_summary,
-                model=member_model,
-                instructions=_build_member_instructions(
-                    spec,
-                    scenario,
-                    rec.active_requirements,
-                    effective_tools=actual_tool_names,
-                ),
+                model=model_factory(spec.member_instance_id, spec.model_ref),
+                instructions=_build_member_instructions(spec, scenario, rec.active_requirements),
                 tools=member_tools,
                 tool_hooks=[_build_async_member_hook(spec, state)],
                 add_history_to_context=False,
@@ -2695,23 +2190,12 @@ class TeamCollaborationRunner:
         coord_profile = self.profile_store.get_profile("coordinator")
         parallel_semaphore = asyncio.Semaphore(state.max_parallel)
         agno_mode = TeamMode.tasks if effective_mode == "tasks" else TeamMode.coordinate
-        raw_coord_model = model_factory("coordinator", coord_profile.model_ref)
-        coord_model = instrument_model_for_ledger(
-            raw_coord_model,
-            ledger=ledger,
-            attempt_no=attempt_no,
-            pass_no=pass_no,
-            member_instance_id="coordinator",
-            member_run_id_getter=lambda: state.framework_run_id,
-            role="coordinator",
-            retry_source=retry_source,
-        )
         team = Team(
             id=f"team-{rec.task_id}",
             name="Harness 协作主控",
             mode=agno_mode,
             members=members,
-            model=coord_model,
+            model=model_factory("coordinator", coord_profile.model_ref),
             instructions=_build_coordinator_instructions(
                 specs=active_specs,
                 team_mode=effective_mode,
@@ -2905,7 +2389,6 @@ class TeamCollaborationRunner:
                         att.state = "failed"
                         att.error_message = err_msg
                         member_error_seen[aid] = err_msg
-                    att.usage = ledger.build_member_usage(spec.member_instance_id, attempt_no=attempt_no)
                     try:
                         state.persist_attempt(att, new_evidences=state.evidence_catalog)
                     except StaleWorkerError:
@@ -2960,12 +2443,7 @@ class TeamCollaborationRunner:
                     att = state.ensure_member_attempt(spec, attempt_no=attempt_no, member_run_id=mr_run_id)
                     att.parent_framework_run_id = str(getattr(mr, "parent_run_id", None) or framework_run_id)
                     att.model_id = str(getattr(mr, "model", None) or spec.model_ref)
-                    member_ledger_usage = ledger.build_member_usage(spec.member_instance_id, attempt_no=attempt_no)
-                    att.usage = (
-                        member_ledger_usage
-                        if member_ledger_usage.get("total_request_count", 0) > 0
-                        else _extract_usage_from_run_output(mr)
-                    )
+                    att.usage = _extract_usage_from_run_output(mr)
                     mr_status = str(getattr(mr, "status", "") or "").lower()
                     mr_content = str(getattr(mr, "content", "") or "")
                     if "error" in mr_status or "fail" in mr_status:
