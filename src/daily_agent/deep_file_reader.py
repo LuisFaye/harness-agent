@@ -18,7 +18,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from openpyxl import load_workbook
+from PIL import Image
 from pypdf import PdfReader
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,22 @@ class DeepFileReader:
                 "kind": "text",
                 "total_lines": len(lines),
                 "coverage": f"文本共 {len(lines)} 行（尚未正文读取，请按行号范围按需读取）",
+            }
+        if suffix in IMAGE_SUFFIXES:
+            with Image.open(rec.path) as image:
+                width, height = image.width, image.height
+                fmt = image.format or suffix.lstrip(".")
+                mode = image.mode
+            return {
+                "file_id": rec.file_id,
+                "file_version": rec.file_version,
+                "filename": rec.filename,
+                "kind": "image",
+                "width": width,
+                "height": height,
+                "format": fmt,
+                "mode": mode,
+                "coverage": f"图片 {width}×{height}，内容由视觉输入提供，无需按页深读。",
             }
         raise ValueError(f"暂不支持按需深读的文件类型：{suffix}")
 

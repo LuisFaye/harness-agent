@@ -13,6 +13,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import {
+  createArtifactPreviewItem,
+  PreviewSidebar,
+  useOptionalPreviewSidebar,
+} from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import {
   deliverableVersionDownloadUrl,
@@ -22,8 +27,7 @@ import {
 } from "@/lib/api/deliverables";
 import type { Artifact } from "@/lib/api/schemas";
 import { cn } from "@/lib/utils";
-import { artifactDownloadHref, artifactPreviewKind, formatArtifactDate, formatArtifactSize, suffixLabel } from "./artifact-format";
-import { ArtifactPreviewDialog } from "./artifact-preview-dialog";
+import { artifactDownloadHref, formatArtifactDate, formatArtifactSize, suffixLabel } from "./artifact-format";
 import {
   type DeliverableDiffSummary,
   type DeliverableVersionItem,
@@ -37,12 +41,28 @@ export function ArtifactCard({
   artifact: Artifact;
   deliverableId?: string | undefined;
 }) {
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewSidebar = useOptionalPreviewSidebar();
+  const [localPreviewOpen, setLocalPreviewOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const resolvedDeliverableId = deliverableId ?? artifact.deliverable_id ?? `deliv-${artifact.session_id}-${artifact.artifact_id}`;
-  const previewKind = artifactPreviewKind(artifact.suffix);
-  const canPreview = previewKind !== "none";
+  const previewItem = createArtifactPreviewItem(artifact);
+  const canPreview = previewItem !== null;
+  const isPreviewActive = Boolean(
+    previewItem
+    && (previewSidebar ? previewSidebar.activeItem?.id === previewItem.id : localPreviewOpen),
+  );
   const suffix = artifact.suffix.toLowerCase().replace(/^\./, "");
+
+  function handleOpenPreview() {
+    if (!previewItem) {
+      return;
+    }
+    if (previewSidebar) {
+      previewSidebar.openPreview(previewItem);
+    } else {
+      setLocalPreviewOpen(true);
+    }
+  }
 
   const isImage = ["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(suffix);
   const isSheet = ["csv", "xlsx", "xls"].includes(suffix);
@@ -70,6 +90,7 @@ export function ArtifactCard({
           : hasWarningValidation
             ? "border-amber-500/35 bg-amber-50/65 dark:border-amber-500/30 dark:bg-amber-950/20"
             : "",
+        isPreviewActive && "border-primary/45 ring-1 ring-primary/25",
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
@@ -81,7 +102,7 @@ export function ArtifactCard({
             <button
               aria-label={`预览 ${artifact.filename}`}
               className="block w-full truncate text-left text-xs font-semibold text-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              onClick={() => setPreviewOpen(true)}
+              onClick={handleOpenPreview}
               title={artifact.filename}
               type="button"
             >
@@ -108,10 +129,14 @@ export function ArtifactCard({
           {canPreview ? (
             <Button
               aria-label={`预览 ${artifact.filename}`}
-              className="size-7.5 rounded-xl text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary"
-              onClick={() => setPreviewOpen(true)}
+              aria-pressed={isPreviewActive}
+              className={cn(
+                "size-7.5 rounded-xl transition-colors hover:bg-primary-soft hover:text-primary",
+                isPreviewActive ? "bg-primary-soft text-primary" : "text-muted-foreground",
+              )}
+              onClick={handleOpenPreview}
               size="icon-xs"
-              title={`预览 ${artifact.filename}`}
+              title={`在侧边栏预览 ${artifact.filename}`}
               type="button"
               variant="ghost"
             >
@@ -215,16 +240,23 @@ export function ArtifactCard({
         </span>
         {canPreview ? (
           <button
-            className="inline-flex shrink-0 items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setPreviewOpen(true)}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 font-medium transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isPreviewActive ? "text-primary" : "text-muted-foreground",
+            )}
+            onClick={handleOpenPreview}
             type="button"
           >
-            点击预览
+            {isPreviewActive ? "预览中" : "预览"}
           </button>
         ) : null}
       </div>
-      {canPreview ? (
-        <ArtifactPreviewDialog artifact={artifact} onOpenChange={setPreviewOpen} open={previewOpen} />
+      {!previewSidebar && localPreviewOpen && previewItem ? (
+        <PreviewSidebar
+          item={previewItem}
+          onClose={() => setLocalPreviewOpen(false)}
+          variant="overlay"
+        />
       ) : null}
       {versionsOpen ? (
         <ArtifactVersionsSection

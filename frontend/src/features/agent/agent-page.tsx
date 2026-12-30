@@ -2,9 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Bot,
-  ChevronRight,
+  Eye,
   FileCode2,
-  Folder,
   Maximize2,
   Minimize2,
   PanelRightClose,
@@ -12,10 +11,15 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { SidebarSessionPortals } from "@/components/layout/sidebar-session-slot";
+import {
+  EnsurePreviewSidebarProvider,
+  PreviewSidebar,
+  usePreviewSidebar,
+} from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { ArtifactCard } from "@/features/artifacts/artifact-card";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -40,10 +44,19 @@ import { useSessionTask } from "./use-session-task";
 
 const RIGHT_PANEL_WIDTH_KEY = "harness-agent-right-panel-width";
 const DEFAULT_RIGHT_PANEL_WIDTH = 396;
-const MIN_RIGHT_PANEL_WIDTH = 300;
-const MAX_RIGHT_PANEL_WIDTH = 580;
+const DEFAULT_PREVIEW_PANEL_WIDTH = 540;
+const MIN_RIGHT_PANEL_WIDTH = 320;
+const MAX_RIGHT_PANEL_WIDTH = 820;
 
 export function AgentPage() {
+  return (
+    <EnsurePreviewSidebarProvider>
+      <AgentPageContent />
+    </EnsurePreviewSidebarProvider>
+  );
+}
+
+function AgentPageContent() {
   const { user } = useAuth();
   const userId = user!.id;
   const { sessionId: routeSessionId } = useParams();
@@ -51,10 +64,15 @@ export function AgentPage() {
   const generatedSessionId = useMemo(createSessionId, []);
   const sessionId = routeSessionId || generatedSessionId;
   const composerRef = useRef<AgentComposerHandle>(null);
+  const {
+    activeItem: previewItem,
+    closePreview,
+    registerHost,
+  } = usePreviewSidebar();
   const [sessionKeyword, setSessionKeyword] = useState("");
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedMemberRunId, setSelectedMemberRunId] = useState<string | null>(null);
-  const [rightPanelTab, setRightPanelTab] = useState<"artifacts" | "member">("artifacts");
+  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "artifacts" | "member">("artifacts");
   const [rightPanelWidth, setRightPanelWidth] = useState<number>(() => {
     try {
       const stored = Number(window.localStorage.getItem(RIGHT_PANEL_WIDTH_KEY));
@@ -66,6 +84,7 @@ export function AgentPage() {
     }
     return DEFAULT_RIGHT_PANEL_WIDTH;
   });
+  const [hasManualPanelResize, setHasManualPanelResize] = useState(false);
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
   const [isResizingPanel, setIsResizingPanel] = useState(false);
 
@@ -73,10 +92,20 @@ export function AgentPage() {
     () => readFavoriteSessionIds(userId),
   );
   useEffect(() => setFavoriteSessionIds(readFavoriteSessionIds(userId)), [userId]);
+  useEffect(() => registerHost(), [registerHost]);
   useEffect(() => {
     setSelectedMemberRunId(null);
     setRightPanelTab("artifacts");
-  }, [sessionId]);
+    closePreview();
+  }, [sessionId, closePreview]);
+
+  // 触发任意文件/附件预览时，自动打开并切到右侧统一预览栏
+  useEffect(() => {
+    if (previewItem) {
+      setRightPanelTab("preview");
+      setInspectorOpen(true);
+    }
+  }, [previewItem]);
 
   const capabilitiesQuery = useQuery({
     queryKey: ["runtime-capabilities"],
@@ -137,18 +166,32 @@ export function AgentPage() {
     && !sessionTask.activeTask;
   const sessionTitle = activeSession?.title || workspace.optimisticTitle || "新对话";
 
+  const hasPreview = Boolean(previewItem);
   const hasMemberDetail = Boolean(selectedMemberRunId && tracked);
   const hasArtifacts = workspace.artifacts.length > 0;
-  const showRightPanel = !isEmptyWelcome && (hasMemberDetail || (inspectorOpen && hasArtifacts));
-  const activeRightTab = hasMemberDetail && (rightPanelTab === "member" || !hasArtifacts)
-    ? "member"
-    : "artifacts";
-  const effectivePanelWidth = rightPanelExpanded ? MAX_RIGHT_PANEL_WIDTH : rightPanelWidth;
+  const showRightPanel = hasPreview || (!isEmptyWelcome && (hasMemberDetail || (inspectorOpen && hasArtifacts)));
+  const activeRightTab: "preview" | "artifacts" | "member" =
+    rightPanelTab === "preview" && hasPreview
+      ? "preview"
+      : rightPanelTab === "member" && hasMemberDetail
+        ? "member"
+        : hasArtifacts && (rightPanelTab === "artifacts" || (!hasPreview && !hasMemberDetail))
+          ? "artifacts"
+          : hasPreview
+            ? "preview"
+            : hasMemberDetail
+              ? "member"
+              : "artifacts";
+  const basePanelWidth = activeRightTab === "preview" && !hasManualPanelResize
+    ? Math.max(rightPanelWidth, DEFAULT_PREVIEW_PANEL_WIDTH)
+    : rightPanelWidth;
+  const effectivePanelWidth = rightPanelExpanded ? MAX_RIGHT_PANEL_WIDTH : basePanelWidth;
 
   function startResize(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = effectivePanelWidth;
+    setHasManualPanelResize(true);
     setIsResizingPanel(true);
 
     const onPointerMove = (moveEvent: PointerEvent) => {
@@ -175,10 +218,11 @@ export function AgentPage() {
     window.addEventListener("pointerup", onPointerUp);
   }
 
-  function closeRightPanel() {
+  const closeRightPanel = useCallback(() => {
     setInspectorOpen(false);
     setSelectedMemberRunId(null);
-  }
+    closePreview();
+  }, [closePreview]);
 
   const handleCompletionView = () => {
     const targetSessionId = workspace.completionNotice?.sessionId;
@@ -283,22 +327,17 @@ export function AgentPage() {
         {/* 中间悬浮对话岛（BoardUI 无框极简 rounded-3xl chat island） */}
         <div className="workspace-stage flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-(--chat-island) lg:rounded-3xl">
           <header className="conversation-header sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2.5">
-            <nav aria-label="聊天位置" className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
-              <span className="hidden items-center gap-1.5 text-muted-foreground lg:inline-flex">
-                <Folder aria-hidden="true" className="size-3.5 shrink-0 opacity-80" />
-                <span>智能工作台</span>
-                <ChevronRight aria-hidden="true" className="size-3.5 opacity-50" />
-              </span>
-              <h1 className="truncate text-[13px] font-medium tracking-tight text-foreground" id="agent-page-title">
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+              <h1 className="truncate text-[13.5px] font-medium tracking-tight text-foreground" id="agent-page-title">
                 {sessionTitle}
               </h1>
               {capabilities && capabilities.status !== "collaboration_ready" ? (
                 <span
                   className={cn(
-                    "hidden shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium sm:inline-flex",
+                    "hidden shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline-flex",
                     capabilities.status === "legacy_backend"
-                      ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                      : "border-border bg-card text-muted-foreground",
+                      ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                      : "bg-muted text-muted-foreground",
                   )}
                   title={capabilities.status_message}
                 >
@@ -307,22 +346,16 @@ export function AgentPage() {
               ) : null}
               {workspace.isRunning ? (
                 <p
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
+                  className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground"
                   role="status"
                 >
                   <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-primary" />
                   {workspace.isStopping ? "正在停止…" : "运行中"}
                 </p>
               ) : null}
-            </nav>
+            </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {isEmptyWelcome && capabilities?.status === "collaboration_ready" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] text-muted-foreground" title={capabilities.status_message}>
-                  <span className="size-1.5 rounded-full bg-emerald-500" />
-                  多智能体协作可用
-                </span>
-              ) : null}
               {workspace.messages.length > 0 ? (
                 <AgentSessionActions
                   isFavorite={favoriteSessionIds.includes(sessionId)}
@@ -338,7 +371,7 @@ export function AgentPage() {
                   aria-label={showRightPanel && activeRightTab === "artifacts" ? "收起产物栏" : "展开产物栏"}
                   className={cn(
                     "inline-flex h-7.5 gap-1.5 rounded-full px-2.5 text-xs",
-                    showRightPanel && activeRightTab === "artifacts" && "border-input bg-card text-foreground shadow-2xs",
+                    showRightPanel && activeRightTab === "artifacts" && "bg-card text-foreground shadow-2xs",
                   )}
                   onClick={() => {
                     if (showRightPanel && activeRightTab === "artifacts") {
@@ -350,11 +383,11 @@ export function AgentPage() {
                   }}
                   size="sm"
                   title={showRightPanel && activeRightTab === "artifacts" ? "收起产物栏" : "展开产物栏"}
-                  variant={showRightPanel && activeRightTab === "artifacts" ? "outline" : "ghost"}
+                  variant="ghost"
                 >
                   {showRightPanel ? <PanelRightClose aria-hidden="true" className="size-3.5" /> : <PanelRightOpen aria-hidden="true" className="size-3.5" />}
                   <span className="hidden sm:inline">产物</span>
-                  <span className="rounded-full bg-foreground/[0.07] px-1.5 py-0.2 font-mono text-[10.5px] font-semibold text-foreground tabular-nums">
+                  <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
                     {workspace.artifacts.length}
                   </span>
                 </Button>
@@ -470,13 +503,30 @@ export function AgentPage() {
               onClick={closeRightPanel}
             />
             <div
-              className="fixed inset-y-2 right-2 z-40 flex h-[calc(100dvh-16px)] w-[min(92vw,380px)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border bg-(--chat-island) shadow-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:h-full lg:w-(--right-panel-w) lg:rounded-none lg:border-0 lg:bg-transparent lg:shadow-none"
+              className="fixed inset-y-2 right-2 z-40 flex h-[calc(100dvh-16px)] w-[min(94vw,520px)] shrink-0 flex-col overflow-hidden rounded-3xl border border-border bg-(--chat-island) shadow-2xl animate-in fade-in slide-in-from-right-4 duration-200 lg:static lg:h-full lg:w-[min(var(--right-panel-w),58vw)] lg:rounded-none lg:border-0 lg:bg-transparent lg:shadow-none"
               style={{ ["--right-panel-w" as string]: `${effectivePanelWidth}px` }}
             >
               <div className="flex h-full min-h-0 flex-col">
                 {/* BoardUI 顶部柔和点睛胶囊切换条 + 极简右侧操作按钮 */}
                 <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 lg:border-b-0 lg:px-1 lg:pb-2">
                   <div className="flex items-center gap-1" role="tablist" aria-label="右侧面板视图">
+                    {hasPreview ? (
+                      <button
+                        aria-selected={activeRightTab === "preview"}
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-160",
+                          activeRightTab === "preview"
+                            ? "bg-primary-soft font-semibold text-primary"
+                            : "text-muted-foreground hover:bg-muted/75 hover:text-foreground",
+                        )}
+                        onClick={() => setRightPanelTab("preview")}
+                        role="tab"
+                        type="button"
+                      >
+                        <Eye aria-hidden="true" className="size-3.5" />
+                        <span>预览</span>
+                      </button>
+                    ) : null}
                     {hasArtifacts ? (
                       <button
                         aria-selected={activeRightTab === "artifacts"}
@@ -526,7 +576,13 @@ export function AgentPage() {
                       {rightPanelExpanded ? <Minimize2 aria-hidden="true" className="size-3.5" /> : <Maximize2 aria-hidden="true" className="size-3.5" />}
                     </Button>
                     <Button
-                      aria-label={activeRightTab === "member" ? "关闭成员详情" : "关闭产物面板"}
+                      aria-label={
+                        activeRightTab === "preview"
+                          ? "关闭预览侧边栏"
+                          : activeRightTab === "member"
+                            ? "关闭成员详情"
+                            : "关闭产物面板"
+                      }
                       className="rounded-lg hover:text-foreground"
                       onClick={closeRightPanel}
                       size="icon-xs"
@@ -538,7 +594,13 @@ export function AgentPage() {
                 </div>
 
                 <div className="min-h-0 flex-1 overflow-hidden lg:rounded-3xl lg:bg-(--chat-island)">
-                  {activeRightTab === "member" && selectedMemberRunId && tracked ? (
+                  {activeRightTab === "preview" && previewItem ? (
+                    <PreviewSidebar
+                      item={previewItem}
+                      onClose={closeRightPanel}
+                      variant="embedded"
+                    />
+                  ) : activeRightTab === "member" && selectedMemberRunId && tracked ? (
                     <MemberDetailDrawer
                       canCancel={Boolean(tracked.allowed_actions?.includes("cancel_member"))}
                       cancelling={sessionTask.pendingAction}

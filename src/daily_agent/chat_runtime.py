@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 import math
 
+from daily_agent.attachment_service import IMAGE_SUFFIXES
 from daily_agent.config import load_config_file, load_settings
 from daily_agent.deep_file_reader import DeepFileReader
 from daily_agent.errors import MissingConfigError
@@ -40,13 +41,21 @@ def attachment_tools(service, user_id, session_id, ids):
         service.get(file_id, user_id=user_id, session_id=session_id)
 
     def attachment_outline(file_id: str) -> dict:
-        """获取当前附件 PDF 页数、Excel 工作表清单和版本 file_version，深读前先调用。"""
+        """获取当前附件目录：PDF 页数、Excel 工作表、文本行数或图片尺寸。图片无需按页深读。"""
         check(file_id)
         return reader.inspect_outline(file_id, user_id=user_id)
 
     def attachment_read(file_id: str, file_version: str, start: int, end: int, sheet: str = "") -> dict:
-        """按范围补读 PDF 页或 Excel 工作表行。从 1 开始，读表时必须给出 sheet 名称。"""
+        """按范围补读 PDF 页或 Excel 工作表行。从 1 开始，读表时必须给出 sheet 名称。图片直接返回尺寸信息。"""
         check(file_id)
+        record = service.get(file_id, user_id=user_id, session_id=session_id)
+        if record.suffix.lower() in IMAGE_SUFFIXES:
+            outline = reader.inspect_outline(file_id, user_id=user_id)
+            if file_version and outline.get("file_version") != file_version:
+                raise ValueError(
+                    f"文件版本已变更（请求={file_version}，当前={outline.get('file_version')}），请重新获取目录。"
+                )
+            return outline
         if start < 1 or end < start or end - start >= (500 if sheet else 20):
             raise ValueError("每次最多读取 500 行或 20 页。")
         if sheet:

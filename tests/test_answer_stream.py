@@ -58,6 +58,43 @@ def test_recovery_repairs_truncated_json_with_trailing_comma():
     assert [item.markdown for item in blocks] == ["第一段"]
 
 
+def test_recovery_keeps_answer_wrapped_only_in_thinking_tags():
+    raw = "<thinking>这是一个考核配置页面，及格线 60 分。</thinking>"
+    blocks, mode = complete_answer_blocks(raw)
+    assert mode == "plain_text"
+    assert [item.markdown for item in blocks] == ["这是一个考核配置页面，及格线 60 分。"]
+
+
+def test_recovery_reads_blocks_that_use_text_instead_of_markdown():
+    raw = '{"blocks":[{"text":"这是考核配置页面","source_ids":[]}]}'
+    blocks, mode = complete_answer_blocks(raw)
+    assert mode == "structured"
+    assert [item.markdown for item in blocks] == ["这是考核配置页面"]
+
+
+def test_recovery_reads_description_field_from_json_object():
+    raw = '{"description":"这是一个在线测评的考核配置页面。"}'
+    blocks, mode = complete_answer_blocks(raw)
+    assert mode == "answer_field"
+    assert [item.markdown for item in blocks] == ["这是一个在线测评的考核配置页面。"]
+
+
+def test_recovery_still_rejects_tool_call_json():
+    raw = '{"name":"attachment_outline","arguments":{"file_id":"abc"}}'
+    blocks, mode = complete_answer_blocks(raw)
+    assert blocks == []
+    assert mode == "invalid_structure"
+
+
+def test_stream_parser_accepts_text_field_blocks():
+    parser = AgentAnswerStreamParser()
+    emitted = parser.feed('{"blocks":[{"text":"这是考核配置页面","source_ids":[]}]}')
+    assert [item.markdown for item in emitted] == ["这是考核配置页面"]
+    text = finish_answer_stream(parser, None, emitted, lambda _block: None)
+    assert parser.complete is True
+    assert text == "这是考核配置页面"
+
+
 def test_recovery_extracts_embedded_blocks_after_transition_prefix():
     raw = (
         '刚才“小金县”已有结果，其他点位名称需要更完整，我再补查一下。'

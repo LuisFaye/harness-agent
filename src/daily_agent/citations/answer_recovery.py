@@ -12,8 +12,16 @@ _THINKING_BLOCK_RE = re.compile(
     r"<(?:think|thinking|reasoning|analysis)>(.*?)</(?:think|thinking|reasoning|analysis)>",
     re.IGNORECASE | re.DOTALL,
 )
-_ANSWER_FIELD_KEYS = ("markdown", "answer", "response", "text", "content")
+_ANSWER_FIELD_KEYS = (
+    "markdown", "answer", "response", "text", "content",
+    "description", "summary", "output", "result", "message",
+)
+_BLOCK_TEXT_KEYS = ("markdown", "text", "content", "answer", "response")
 _TOOL_CALL_MARKERS = ('"tool_calls"', '"tool_call_id"', '"arguments"', '"parameters"')
+_TOOL_CALL_KEYS = {"tool_calls", "tool_call_id", "arguments", "parameters"}
+_NON_ANSWER_KEYS = _TOOL_CALL_KEYS | {
+    "source_ids", "source_id", "file_id", "file_version", "name", "role", "type", "id",
+}
 
 
 def complete_answer_blocks(value: Any) -> tuple[list[AgentAnswerBlock], str]:
@@ -22,6 +30,9 @@ def complete_answer_blocks(value: Any) -> tuple[list[AgentAnswerBlock], str]:
         return [item.model_copy(deep=True) for item in value.blocks if item.markdown.strip()], "structured"
     if isinstance(value, str):
         text = strip_thinking_blocks(value).strip()
+        if not text:
+            # 整段都被思考标签包住时，标签里的正文仍是模型给出的回答，不能直接丢弃。
+            text = thinking_block_bodies(value).strip()
         if not text:
             return [], "empty"
         candidate = strip_json_fence(text)
@@ -42,42 +53,94 @@ def complete_answer_blocks(value: Any) -> tuple[list[AgentAnswerBlock], str]:
                     return [], "invalid_structure"
                 return [AgentAnswerBlock(markdown=cleaned, source_ids=[])], "plain_text"
         if isinstance(payload, str):
-            cleaned = strip_thinking_blocks(payload).strip()
+            cleaned = strip_thinking_blocks(payload).strip() or thinking_block_bodies(payload).strip()
             return ([AgentAnswerBlock(markdown=cleaned, source_ids=[])] if cleaned else []), "plain_text"
         value = payload
     if isinstance(value, dict):
+        if _dict_looks_like_tool_call(value):
+            return [], "invalid_structure"
         raw_blocks = value.get("blocks")
         if isinstance(raw_blocks, list):
             blocks = _blocks_from_list(raw_blocks)
             if blocks:
                 return blocks, "structured"
+        elif isinstance(raw_blocks, str) and raw_blocks.strip():
+            return [AgentAnswerBlock(markdown=raw_blocks.strip(), source_ids=[])], "answer_field"
         # 只兼容明确的回答字段，不能把任意工具 JSON 序列化成用户答案。
         # 先取可读正文，再考虑 reasoning/tool 结构，避免丢失 content 等有效回答。
         for key in _ANSWER_FIELD_KEYS:
             content = value.get(key)
             if isinstance(content, str) and content.strip():
                 return [AgentAnswerBlock(markdown=content.strip(), source_ids=[])], "answer_field"
+        prose = _fallback_prose(value)
+        if prose:
+            return [AgentAnswerBlock(markdown=prose, source_ids=[])], "plain_text"
         return [], "invalid_structure"
     elif isinstance(value, list):
         blocks = _blocks_from_list(value)
         if blocks:
             return blocks, "structured"
+        prose = _fallback_prose(value)
+        if prose:
+            return [AgentAnswerBlock(markdown=prose, source_ids=[])], "plain_text"
         return [], "invalid_structure"
     return [], "invalid_structure"
+
+
+def block_markdown(payload: Any) -> str:
+    """从回答块里取出正文，兼容模型偶发改用的 text/content 字段。"""
+    if not isinstance(payload, dict):
+        return ""
+    for key in _BLOCK_TEXT_KEYS:
+        content = payload.get(key)
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+    return ""
 
 
 def _blocks_from_list(raw_blocks: list[Any]) -> list[AgentAnswerBlock]:
     blocks: list[AgentAnswerBlock] = []
     for raw in raw_blocks:
-        if not isinstance(raw, dict) or not isinstance(raw.get("markdown"), str):
-            continue
-        markdown = raw["markdown"].strip()
+        markdown = block_markdown(raw)
         if not markdown:
             continue
-        ids = raw.get("source_ids")
+        ids = raw.get("source_ids") if isinstance(raw, dict) else None
         source_ids = [item for item in ids if isinstance(item, str) and item.strip()][:3] if isinstance(ids, list) else []
         blocks.append(AgentAnswerBlock(markdown=markdown, source_ids=source_ids))
     return blocks
+
+
+def _dict_looks_like_tool_call(value: dict[str, Any]) -> bool:
+    return any(key in value for key in _TOOL_CALL_KEYS)
+
+
+def _fallback_prose(value: Any) -> str:
+    """结构化字段对不上时，只回收明显是给人看的句子，不拼接工具参数。"""
+    if isinstance(value, str):
+        text = value.strip()
+        return text if _looks_like_prose(text) else ""
+    if isinstance(value, list):
+        parts = [_fallback_prose(item) for item in value]
+        return "\n\n".join(part for part in parts if part)
+    if isinstance(value, dict):
+        if _dict_looks_like_tool_call(value):
+            return ""
+        candidates: list[str] = []
+        for key, item in value.items():
+            if key in _NON_ANSWER_KEYS:
+                continue
+            prose = _fallback_prose(item)
+            if prose:
+                candidates.append(prose)
+        return max(candidates, key=len) if candidates else ""
+    return ""
+
+
+def _looks_like_prose(text: str) -> bool:
+    cleaned = text.strip()
+    if len(cleaned) < 8 or _looks_like_tool_call_payload(cleaned):
+        return False
+    return any("\u4e00" <= char <= "\u9fff" for char in cleaned) or " " in cleaned or "\n" in cleaned
 
 
 def _repair_truncated_json(text: str) -> Any | None:
@@ -178,6 +241,12 @@ def strip_thinking_blocks(value: str) -> str:
         previous = text
         text = _THINKING_BLOCK_RE.sub("", text)
     return text
+
+
+def thinking_block_bodies(value: str) -> str:
+    """取出思考标签内部的文字，供整段回答都被标签包住时回退使用。"""
+    parts = [match.group(1).strip() for match in _THINKING_BLOCK_RE.finditer(str(value or "")) if match.group(1).strip()]
+    return "\n\n".join(parts)
 
 
 def _looks_like_tool_call_payload(text: str) -> bool:

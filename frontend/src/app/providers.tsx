@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren, useState } from "react";
 
+import { PreviewSidebarProvider } from "@/components/preview";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/features/auth/auth-provider";
 
@@ -21,7 +22,9 @@ export function AppProviders({ children }: PropsWithChildren) {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <ThemeProvider>
-          <TooltipProvider delay={350}>{children}</TooltipProvider>
+          <PreviewSidebarProvider>
+            <TooltipProvider delay={350}>{children}</TooltipProvider>
+          </PreviewSidebarProvider>
         </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>

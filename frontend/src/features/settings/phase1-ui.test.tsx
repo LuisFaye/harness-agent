@@ -61,8 +61,21 @@ describe("Phase 1.4 Frontend UI: Memory Management, Attachment Coverage & Artifa
     expect(screen.getByPlaceholderText(/月报对比默认只统计/)).toBeInTheDocument();
   });
 
-  it("附件卡片准确显示完整、部分读取与无可读正文状态徽章", () => {
+  it("附件卡片只显示部分读取、无可读正文和解析失败徽章", () => {
     const attachments: Attachment[] = [
+      {
+        id: "att0",
+        filename: "image.png",
+        content_type: "image/png",
+        size: 2400,
+        suffix: ".png",
+        parse_status: "success",
+        parse_message: "图片已上传；使用视觉模型时会直接识别内容。",
+        coverage_status: "complete",
+        created_at: "2026-12-26T10:00:00Z",
+        text_preview: "",
+        download_url: "/attachments/att0/download",
+      },
       {
         id: "att1",
         filename: "many_sheets.xlsx",
@@ -93,6 +106,8 @@ describe("Phase 1.4 Frontend UI: Memory Management, Attachment Coverage & Artifa
 
     render(<MessageUserAttachments attachments={attachments} />);
 
+    expect(screen.getByText("image.png")).toBeInTheDocument();
+    expect(screen.queryByText("完整")).not.toBeInTheDocument();
     expect(screen.getByText("部分读取")).toBeInTheDocument();
     expect(screen.getByText(/20\/21/)).toBeInTheDocument();
     expect(screen.getByText("无可读正文")).toBeInTheDocument();
